@@ -1,7 +1,7 @@
 /* Life OS: виджеты iPhone для приложения Scriptable. Работают без подписки Claude, цифры берут прямо из базы сайта.
    На телефон вставлен короткий загрузчик (его копируют на сайте: «Настройки» → «Виджеты»). Он скачивает этот файл, хранит
    копию и сам берёт новую. Здесь только код: личную ссылку и номера таблиц загрузчик передаёт в LIFE.
-   Вид выбирает параметр виджета: бюджет, накопления, реклама, проекты, блог, расход. Проверка: node tools/widgettest.mjs */
+   Вид задаёт имя скрипта («Проекты», «Накопления»…, их создаёт scripts) или слово в Parameter: бюджет, накопления, реклама, проекты, блог, расход. Проверка: node tools/widgettest.mjs */
 module.exports = async LIFE => {
   /* ---------- Даты: по Ташкенту, расчётный месяц с 5-го по 4-е ---------- */
   const DAY = 864e5, HOUR = 36e5, ZONE = 5 * HOUR;
@@ -585,17 +585,17 @@ module.exports = async LIFE => {
   }
 
   /* ---------- Сборка ---------- */
-  const kindOf = s => { const x = same(s); return Object.keys(KINDS).find(k => x && KINDS[k].param.startsWith(x.slice(0, 3))) || (/^(зап|тра)/.test(x) ? 'entry' : 'budget'); };
+  /** Вид по слову: хватает первых трёх букв. Незнакомое слово — пусто. */
+  const kindOf = s => { const x = same(s); return (x && Object.keys(KINDS).find(k => KINDS[k].param.startsWith(x.slice(0, 3)))) || (/^(зап|тра)/.test(x) ? 'entry' : ''); };
+  /** Виджет из одних слов: ошибка или подсказка. */
+  const notice = (look, head, words, lock) => { const c = lock ? plain : look, w = new ListWidget(); if (!lock) w.backgroundColor = tone(look.ground); say(w, head, 13 / k, 'regular', c.gray, 0.7); const t = say(w, words, (lock ? 12 : 15) / k, 'semibold', c.ink, 0.7); t.lineLimit = lock ? 3 : 7; return w; };
   async function build(name, fam, max = 60000) {
     const kind = KINDS[name], w = new ListWidget(), lock = /^accessory/.test(fam);
     let d, f;
     try { d = await kind.read(max); f = kind.facts(d, today()); }
     catch (e) {
       logError(e);
-      const c = lock ? plain : kind.look; if (!lock) w.backgroundColor = tone(kind.look.ground);
-      say(w, kind.title, 13, 'regular', c.gray, 0.7); const t = say(w, e.message, lock ? 12 : 15, 'semibold', c.ink, 0.7); t.lineLimit = 4;
-      w.refreshAfterDate = new Date(Date.now() + 5 * 6e4);
-      return w;
+      return Object.assign(notice(kind.look, kind.title, e.message, lock), { refreshAfterDate: new Date(Date.now() + 5 * 6e4) });
     }
     if (lock) {
       const x = kind.lock(f);
@@ -610,6 +610,27 @@ module.exports = async LIFE => {
     const night = (serial(today()) + 1) * DAY - ZONE + 6e4, next = Date.now() + (d.error ? 5 : 15) * 6e4;
     w.refreshAfterDate = new Date(Math.min(next, night));
     return w;
+  }
+
+  /* ---------- Отдельный скрипт на каждый вид ---------- */
+  const SCRIPTS = { budget: ['Бюджет', 'blue', 'wallet'], board: ['Проекты', 'purple', 'tasks'], savings: ['Накопления', 'green', 'piggy-bank'], blog: ['Блог', 'teal', 'chart-bar'], promo: ['Реклама', 'deep-purple', 'bullhorn'], entry: ['Расход', 'red', 'plus-circle'] };
+  /** Копии загрузчика с именами видов: в настройке виджета вид выбирают из списка Script, слово в Parameter не нужно (25.12.2026 с ним у владельца не вышло).
+      Делаем один раз на личную ссылку, поэтому лишние можно удалить. Чужой скрипт с таким же именем не трогаем. */
+  function scripts(again) {
+    const was = load('scripts');
+    if (!again && was && was.link === LIFE.link) return was;
+    for (const place of ['iCloud', 'local']) {
+      try {
+        const f = FileManager[place](), at = name => f.joinPath(f.documentsDirectory(), name + '.js'), self = Script.name();
+        if (!f.fileExists(at(self))) continue;
+        const code = f.readString(at(self)).replace(/^(\/\/ (Variables used by Scriptable|These must be at the very top|icon-color:|share-sheet-inputs:).*\n)+/, '');
+        const free = file => { try { return !f.fileExists(file) || f.readString(file).includes('life-os-widget.js'); } catch (e) { return false; } };
+        for (const [name, color, glyph] of Object.values(SCRIPTS)) if (name !== self && free(at(name))) f.writeString(at(name), `// Variables used by Scriptable.\n// These must be at the very top of the file. Do not edit.\n// icon-color: ${color}; icon-glyph: ${glyph};\n${code}`);
+        const now = { link: LIFE.link, told: !!again }; keep('scripts', now);
+        return now;
+      } catch (e) { /* iCloud выключен: скрипты лежат на телефоне */ }
+    }
+    return null;
   }
 
   /* ---------- Окна в приложении ---------- */
@@ -680,18 +701,26 @@ module.exports = async LIFE => {
     if (i === 0) return add({});
     if (i === 1) return list();
     if (i === 2) { const n = await pick('Какой виджет?', '', names.map(x => KINDS[x].title)); if (n < 0) return; const z = await pick('Какой размер?', '', ['Средний', 'Самый высокий', 'Большой', 'Маленький']); if (z >= 0) await (await build(names[n], ['medium', 'tall', 'large', 'small'][z]))['present' + ['Medium', 'ExtraLargePortrait', 'Large', 'Small'][z]](); return; }
-    if (i === 3) return tell('Как поставить', 'Подержите палец на пустом месте экрана → «Изменить» → «Добавить виджет» → Scriptable → выберите размер. Как раньше: «Проекты» — самый высокий, остальные — средние.\n\nПодержите палец на новом виджете → «Изменить виджет». Script: ' + Script.name() + '. Parameter — одно слово:\n' + names.map(x => KINDS[x].param).join('\n'));
+    if (i === 3) return how(scripts(true));
   }
+  const how = made => tell('Как поставить виджет', '1. Подержите палец на пустом месте экрана → «Изменить» → «Добавить виджет» → Scriptable. Размеры листаются вбок.\n\n2. Подержите палец на новом виджете → «Изменить виджет» → Script. '
+    + (made ? 'Выберите по имени:\n' + Object.values(SCRIPTS).map(x => x[0]).join(', ') + '.\nParameter оставьте пустым.' : 'Выберите ' + Script.name() + ', а в Parameter впишите одно слово:\n' + Object.values(KINDS).map(x => x.param).join(', ') + '.'));
 
   if (!server) throw new Error('Нет личной ссылки. Скопируйте код на сайте: «Настройки» → «Виджеты».');
-  const tap = args.widgetAction && args.widgetAction.id, [fam, kind] = String(tap || '').split(':');
+  const tap = args.widgetAction && args.widgetAction.id, [fam, kind] = String(tap || '').split(':'), made = scripts(), own = kindOf(Script.name());
   if (config.runsInWidget || tap) {
     if (tap) await act(tap);
+    // Вид задаёт имя скрипта, а если оно общее — слово в Parameter.
+    const word = String(args.widgetParameter || '').trim(), name = kind || own || kindOf(word);
+    if (!name && word) return Script.setWidget(notice(BLUE, 'Life OS', 'Не понял «' + word + '». Впишите: ' + Object.values(KINDS).map(x => x.param).join(', '), /^accessory/.test(config.widgetFamily || '')));
     // Сразу после касания показываем то, что уже есть на телефоне: сеть ответила бы только через пару секунд.
-    return Script.setWidget(await build(kind || kindOf(args.widgetParameter), config.widgetFamily || fam || 'medium', Date.now() - (state.at || 0) < 9e4 ? Infinity : 60000));
+    return Script.setWidget(await build(name || 'budget', config.widgetFamily || fam || 'medium', Date.now() - (state.at || 0) < 9e4 ? Infinity : 60000));
   }
   const q = args.queryParameters || {};
-  try { await (q.do === 'add' ? add(q) : q.do === 'project' ? project(q.id) : q.do === 'projects' ? list() : q.do === 'new' ? create() : menu()); }
+  try {
+    if (made && !made.told && !q.do) { keep('scripts', { ...made, told: true }); await how(made); }
+    await (q.do === 'add' ? add(q) : q.do === 'project' ? project(q.id) : q.do === 'projects' ? list() : q.do === 'new' ? create() : own === 'board' ? list() : own === 'entry' ? add({}) : menu());
+  }
   catch (e) { await tell('Не получилось', e.message); }
 };
 // конец
