@@ -1,5 +1,5 @@
 /* Загрузчик, иконка и шрифты лежат на устройстве: сайт открывается сразу и без связи. Данные через этот файл не проходят. */
-const SHELL = 'life-shell-2', FONTS = 'life-fonts', FILES = ['./', 'load.js', 'icon-180.png'];
+const SHELL = 'life-shell-3', FONTS = 'life-fonts', FILES = ['./', 'load.js', 'icon-180.png'];
 const root = new URL('./', location.href);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const box = await caches.open(SHELL);

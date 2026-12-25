@@ -22,13 +22,17 @@
   const gate = problem => {
     const input = make('input', { type: 'url', placeholder: 'Личная ссылка', autocomplete: 'off', ariaLabel: 'Личная ссылка' });
     const note = make('p', { className: 'bad', textContent: problem || '', hidden: !problem });
+    const button = make('button', { type: 'submit', textContent: 'Вставить и открыть' });
     const form = make('form', { className: 'gate', noValidate: true }, make('h1', { textContent: 'Life OS' }),
-      make('p', { textContent: 'Нужна личная ссылка. На компьютере откройте сайт: «Настройки» → «Личная ссылка» → «Показать» и наведите камеру телефона на квадратный код.' }),
-      make('p', { textContent: 'Или скопируйте ссылку там же и вставьте сюда:' }), note, input, make('button', { type: 'submit', textContent: 'Открыть' }));
-    form.onsubmit = e => {
+      make('p', { textContent: 'Нужна личная ссылка. Она там, где сайт уже открывается: «Настройки» → «Личная ссылка».' }),
+      make('p', { textContent: 'На этом же телефоне: нажмите там «Скопировать», вернитесь сюда и нажмите кнопку ниже.' }),
+      make('p', { textContent: 'С компьютера: нажмите там «Показать» и наведите камеру телефона на код.' }), note, input, button);
+    input.oninput = () => { button.textContent = input.value ? 'Открыть' : 'Вставить и открыть'; };
+    form.onsubmit = async e => {
       e.preventDefault();
-      const next = parse(input.value);
-      if (!next) { note.hidden = false; note.textContent = 'Это не личная ссылка. В ней после знака # длинный ключ.'; return; }
+      const typed = input.value, next = parse(typed || await navigator.clipboard?.readText?.().catch(() => '') || '');
+      if (!next) { note.hidden = false; note.textContent = typed ? 'Это не личная ссылка. В ней после знака # длинный ключ.' : 'Ссылка не скопирована. Скопируйте её или вставьте в поле.'; return; }
+      if (app) write('life-hint', '1'); // иконка уже есть, подсказка про неё не нужна
       location.replace(location.pathname + '#~' + next.id + '.' + next.key);
       location.reload();
     };
@@ -132,8 +136,10 @@
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
   if (!iphone) document.head.append(make('link', { rel: 'manifest', href: 'app.webmanifest' }));
-  else if (!read('life-hint') && (!app || start || !hash.includes('~'))) { // своя иконка всегда открывает ссылку с ключом
-    const bar = make('div', { className: 'homebar' }, make('span', { textContent: 'Чтобы сайт стал приложением: «Поделиться» → «На экран „Домой“». Нет такого пункта — сначала нажмите компас' }),
+  else if (start || (!read('life-hint') && (!app || !hash.includes('~')))) { // своя иконка всегда открывает ссылку с ключом
+    // Из окошка старой иконки на экран «Домой» не добавить: сначала Safari. В iOS 26 «Поделиться» спрятано за тремя точками.
+    const bar = make('div', { className: 'homebar' }, make('span', { textContent: app ? 'Остался один шаг: нажмите компас, сайт откроется в Safari'
+      : 'Чтобы сайт стал приложением: ••• у адреса → «Поделиться» → «На экран „Домой“» → «Добавить»' }),
       make('button', { type: 'button', textContent: '×', ariaLabel: 'Скрыть', onclick: () => { bar.remove(); write('life-hint', '1'); } }));
     document.body.prepend(bar);
   }
