@@ -218,7 +218,8 @@ module.exports = async LIFE => {
   const plain = { ink: '#FFFFFF', gray: '#FFFFFF99' }; // экран блокировки красит сам
   /** Место внутри полей. Точный размер виджета Scriptable не сообщает: берём наименьший для такого экрана, остаток разойдётся в промежутки. */
   const screen = Device.screenSize(), side = Math.min(screen.width, screen.height), ROOM = { small: [0.386, 0.386], medium: [0.827, 0.386], large: [0.827, 0.864] };
-  const room = fam => (ROOM[fam] || ROOM.medium).map(k => Math.floor(side * k) - 32);
+  const REAL = { 420: { small: [171, 171], medium: [365, 171], large: [365, 380] } }; // iPhone владельца: средний замерен по скриншоту 25.12.2026, большой с запасом
+  const room = fam => ((REAL[side] || {})[fam] || (ROOM[fam] || ROOM.medium).map(k => Math.floor(side * k))).map(n => n - 32);
   const columnWidth = (space, n) => Math.floor((space - 8 * (n - 1)) / n); // между столбиками распорки, каждая не меньше 8
 
   const site = (part = '') => LIFE.link.replace(/#[^~]*/, '#' + part);
