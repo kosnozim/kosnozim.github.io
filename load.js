@@ -138,7 +138,7 @@
   if (!iphone) document.head.append(make('link', { rel: 'manifest', href: 'app.webmanifest' }));
   else if (start || (!read('life-hint') && (!app || !hash.includes('~')))) { // своя иконка всегда открывает ссылку с ключом
     // Из окошка старой иконки на экран «Домой» не добавить: сначала Safari. В iOS 26 «Поделиться» спрятано за тремя точками.
-    const bar = make('div', { className: 'homebar' }, make('span', { textContent: app ? 'Остался один шаг: нажмите компас, сайт откроется в Safari'
+    const bar = make('div', { className: 'homebar' }, make('span', { textContent: app ? 'Нажмите компас: сайт откроется в Safari, там останется добавить иконку'
       : 'Чтобы сайт стал приложением: ••• у адреса → «Поделиться» → «На экран „Домой“» → «Добавить»' }),
       make('button', { type: 'button', textContent: '×', ariaLabel: 'Скрыть', onclick: () => { bar.remove(); write('life-hint', '1'); } }));
     document.body.prepend(bar);
