@@ -31,9 +31,11 @@ module.exports = async LIFE => {
   const load = name => { try { return JSON.parse(files.readString(path(name))); } catch (e) { return null; } };
   const keep = (name, value) => { try { files.writeString(path(name), JSON.stringify(value)); } catch (e) { logError(e); } };
   const [, server, key] = String(LIFE.link).match(/~([\w-]{20,})\.([\w-]{40,})/) || [];
-  /** Все запросы можно повторять: запись с тем же номером второй раз ничего не меняет. */
-  async function ask(name, body, tries = 2, wait = 9) {
+  /** Все запросы можно повторять: запись с тем же номером второй раз ничего не меняет. still — нужна ли отправка до сих пор:
+      iPhone может усыпить приложение посреди запроса и разбудить через минуты. */
+  async function ask(name, body, { tries = 2, wait = 9, still = () => true } = {}) {
     for (let i = 1; ; i++) {
+      if (!still()) throw Object.assign(new Error('Отправляет уже другой запуск'), { code: 'busy' });
       try {
         const r = new Request('https://script.google.com/macros/s/' + server + '/exec');
         r.method = 'POST'; r.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; r.timeoutInterval = wait + (i - 1) * 4;
@@ -83,23 +85,31 @@ module.exports = async LIFE => {
 
   const TAB = 'Life OS · Проекты', STEPS = ['Сценарий готов', 'Сценарий согласован', 'Отснято', 'Видео согласовано', 'Видео опубликовано', 'Оплачено'];
   const NEXT = ['Написать сценарий', 'Согласовать сценарий', 'Снять видео', 'Согласовать видео', 'Опубликовать', 'Ждём оплату'];
-  const sheet = (tool, input, id) => ask('sheets', { tool, id, input: { spreadsheetId: LIFE.books[1], ...input } });
-  /** Лист проектов. Колонки ищем по заголовкам: их могли переставить. */
+  const sheet = (tool, input, id, how) => ask('sheets', { tool, id, input: { spreadsheetId: LIFE.books[1], ...input } }, how);
+  /** Прочитать лист проектов. Колонки ищем по заголовкам: их могли переставить. */
+  async function pull(p, how) {
+    const at = Date.now(), { values } = await sheet('get_values', { range: `'${TAB}'!A3:Z250` }, undefined, how), head = (values && values[0]) || [];
+    const col = name => { const i = head.findIndex(h => same(h).startsWith(same(name))); if (i < 0) throw new Error('В таблице нет колонки «' + name + '»'); return i; };
+    const who = col('Рекламодатель'), from = col('Источник'), subs = col('Подписчики'), kind = col('Тип'), sum = col('Сумма ($)'), due = col('Дедлайн'), steps = STEPS.map(col);
+    const number = v => Number(String(v ?? '').replace(/[^\d,.-]/g, '').replace(',', '.')) || 0;
+    const date = v => { const m = String(v ?? '').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/); return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : ''; };
+    const label = values.find(r => r.some(c => String(c).startsWith('Курс'))), course = label ? number(label[label.findIndex(c => String(c).startsWith('Курс')) + 1]) : 0;
+    const last = values.reduce((n, r, i) => (i && String(r[who] ?? '').trim() ? i : n), 0), tab = (p && p.tab) ?? (await sheet('get_spreadsheet', {})).sheets.map(s => s.properties).find(s => s.title === TAB).sheetId;
+    return { at, course, steps, tab, free: 4 + last, cols: { who, from, subs, kind, sum, due }, items: values.map((r, i) => (i && String(r[who] ?? '').trim() ? { row: 3 + i, who: title(r[who]), kind: String(r[kind] ?? '').trim(), sum: number(r[sum]), due: date(r[due]), done: steps.map(c => same(r[c]) === 'да') } : null)).filter(Boolean) };
+  }
+  /** Отметки, которые уже видны в виджете, но до таблицы ещё не дошли: [{ id, step, on }]. */
+  const waiting = () => load('marks') || [];
+  const marked = p => { for (const m of waiting()) { const x = find(p, m.id); if (x) x.done[m.step] = m.on; } return p; };
   async function projects(max) {
     let p = load('projects');
-    if (p && Date.now() - p.at < max) return p;
-    try {
-      const { values } = await sheet('get_values', { range: `'${TAB}'!A3:Z250` }), head = (values && values[0]) || [];
-      const col = name => { const i = head.findIndex(h => same(h).startsWith(same(name))); if (i < 0) throw new Error('В таблице нет колонки «' + name + '»'); return i; };
-      const who = col('Рекламодатель'), from = col('Источник'), subs = col('Подписчики'), kind = col('Тип'), sum = col('Сумма ($)'), due = col('Дедлайн'), steps = STEPS.map(col);
-      const number = v => Number(String(v ?? '').replace(/[^\d,.-]/g, '').replace(',', '.')) || 0;
-      const date = v => { const m = String(v ?? '').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/); return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : ''; };
-      const label = values.find(r => r.some(c => String(c).startsWith('Курс'))), course = label ? number(label[label.findIndex(c => String(c).startsWith('Курс')) + 1]) : 0;
-      const last = values.reduce((n, r, i) => (i && String(r[who] ?? '').trim() ? i : n), 0), tab = (p && p.tab) ?? (await sheet('get_spreadsheet', {})).sheets.map(s => s.properties).find(s => s.title === TAB).sheetId;
-      p = { at: Date.now(), course, steps, tab, free: 4 + last, cols: { who, from, subs, kind, sum, due }, items: values.map((r, i) => (i && String(r[who] ?? '').trim() ? { row: 3 + i, who: title(r[who]), kind: String(r[kind] ?? '').trim(), sum: number(r[sum]), due: date(r[due]), done: steps.map(c => same(r[c]) === 'да') } : null)).filter(Boolean) };
-      keep('projects', p);
-    } catch (e) { if (!p || e.code === 'key') throw e; p.error = e.message; }
-    return p;
+    if (!p || Date.now() - p.at >= max) {
+      try {
+        const sent = await flush('обновления');
+        if (sent) p = sent; else { p = await pull(p); const now = load('projects'); if (now && now.at > p.at) p = now; else keep('projects', p); } // пока читали, отметка могла уйти: старый снимок её бы спрятал
+      }
+      catch (e) { if (!p || e.code === 'key') throw e; p.error = e.message; }
+    }
+    return marked(p);
   }
 
   /* ---------- Расчёты: те же, что на сайте (modules/wallet-C_U0eClC.js) ---------- */
@@ -263,7 +273,7 @@ module.exports = async LIFE => {
   const of = kind => (state[kind] ||= {});
 
   /** Ответ на касание «Обновить» — минуту вместо подписи. Цифры чаще всего прежние, и без ответа кажется, что кнопка не работает (25.12.2026). */
-  const MINUTE = 6e4, clock = at => new Date(at + ZONE).toISOString().slice(11, 16);
+  const MINUTE = 6e4, QUARTER = 15 * MINUTE, clock = at => new Date(at + ZONE).toISOString().slice(11, 16);
   const reply = kind => { const s = state[kind]; return !s || Date.now() - (s.told || 0) >= MINUTE ? null : s.note ? { text: s.note, tint: 'bad' } : s.fresh ? { text: (shape === 'small' ? '✓ ' : 'Обновлено в ') + clock(s.told), tint: 'ok' } : null; };
 
   /* ---------- Общие части ---------- */
@@ -438,19 +448,19 @@ module.exports = async LIFE => {
           return;
         }
         // Открытый проект: касание шага ставит или снимает отметку в таблице. Оплаченный остаётся открытым, чтобы отметку можно было снять.
-        const open = s.open && find(d, s.open);
+        const open = s.open && find(d, s.open), stuck = d.error && waiting().length ? 'Нет связи, отметка отправится позже' : '';
         if (open) {
-          const late = !open.done[4] && !!open.due && open.due < today(), tint = (on, i) => (on ? (i === 5 ? c.gold : c.lilac) : c.gray), meta = s.note || usd(open.sum) + (open.due ? (late ? ' · срок был ' : ' · срок ') + shortDay(open.due) : ' · без срока');
+          const late = !open.done[4] && !!open.due && open.due < today(), tint = (on, i) => (on ? (i === 5 ? c.gold : c.lilac) : c.gray), meta = s.note || stuck || usd(open.sum) + (open.due ? (late ? ' · срок был ' : ' · срок ') + shortDay(open.due) : ' · без срока');
           const tick = (r, on, i, size) => cell(r, size, size, q => icon(q, on ? 'checkmark.circle.fill' : 'circle', size - 2.4, tint(on, i)));
           if (fam === 'medium') {
             gap(w, 20.4); const h = band(w, 32), b = cell(h, 32, 32, q => icon(q, 'left', 19, c.ink, 24)); Object.assign(b, { cornerRadius: Z(10), backgroundColor: tone(c.well) }); press(b, 'Назад', 'board', 'close');
             gap(h, 8); say(h, s.note || nameOf(open), 17, 'semibold', s.note ? c.bad : c.ink, 0.6); h.addSpacer(); say(h, usd(open.sum), 17, 'bold', c.ink); gap(w, 3.6);
-            for (const at of [0, 1, 2]) { const r = band(w, 28.8); for (const i of [at, at + 3]) { const q = left(r, W / 2, 28.8, q => { tick(q, open.done[i], i, 19); gap(q, 6); say(q, STEPS[i], 13, 'semibold', open.done[i] ? c.ink : c.gray, 0.8); }); press(q, STEPS[i], 'board', 'mark', i); } }
+            for (const at of [0, 1, 2]) { const r = band(w, 28.8); for (const i of [at, at + 3]) { const q = left(r, W / 2, 28.8, q => { tick(q, open.done[i], i, 19); gap(q, 6); say(q, STEPS[i], 13, 'semibold', open.done[i] ? c.ink : c.gray, 0.8); }); press(q, STEPS[i], 'board', 'mark', i, open.done[i] ? 0 : 1); } }
             return;
           }
           gap(w, 20.4); const h = band(w, 32); h.addSpacer(); press(quiet(h, 'left', 'Проекты', c.ink), 'Назад', 'board', 'close'); h.addSpacer();
-          gap(w, 6); text(w, 35.8, nameOf(open), 30, 'bold', c.ink, 0.6); gap(w, 2); text(w, 20.3, meta, tall ? 17 : 16, 'regular', s.note || late ? c.bad : c.gray); gap(w, (tall ? 132.4 : 116.8) - y);
-          const rh = (end - y) / 6; STEPS.forEach((name, i) => { const on = open.done[i], r = band(w, rh); tick(r, on, i, 23.4); gap(r, 8); say(r, name, 17, 'semibold', c.ink, 0.8); r.addSpacer(); say(r, on ? 'Да' : 'Нет', 17, 'regular', tint(on, i)); press(r, name, 'board', 'mark', i); });
+          gap(w, 6); text(w, 35.8, nameOf(open), 30, 'bold', c.ink, 0.6); gap(w, 2); text(w, 20.3, meta, tall ? 17 : 16, 'regular', s.note || stuck || late ? c.bad : c.gray); gap(w, (tall ? 132.4 : 116.8) - y);
+          const rh = (end - y) / 6; STEPS.forEach((name, i) => { const on = open.done[i], r = band(w, rh); tick(r, on, i, 23.4); gap(r, 8); say(r, name, 17, 'semibold', c.ink, 0.8); r.addSpacer(); say(r, on ? 'Да' : 'Нет', 17, 'regular', tint(on, i)); press(r, name, 'board', 'mark', i, on ? 0 : 1); });
           return;
         }
         if (fam === 'medium') {
@@ -460,7 +470,7 @@ module.exports = async LIFE => {
           for (const x of list) { const r = band(w, 30); touch(r, x); say(r, nameOf(x), 17, 'semibold', c.ink, 0.7); r.addSpacer(); x.done.forEach((on, i) => { if (i) gap(r, 2.4); block(r, 9, 9, on ? (x.late ? c.bad : x.paid ? c.gold : c.lilac) : c.well, 5); }); right(r, 66, 20.3, q => say(q, usd(x.sum), 17, 'semibold', c.ink, 0.8)); }
           return;
         }
-        first(w, 'board', 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
+        first(w, 'board', stuck || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), stuck ? c.bad : c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
         if (!f.items.length) return calm('check', 'Всё оплачено', c.gray, plus);
         gap(w, tall ? 8.05 : 3.4);
         table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => {
@@ -555,15 +565,36 @@ module.exports = async LIFE => {
   }
   const put = (p, line_, col, value) => ({ updateCells: { start: { sheetId: p.tab, rowIndex: line_ - 1, columnIndex: col }, rows: [{ values: [value] }], fields: 'userEnteredValue' } });
   const text_ = s => ({ userEnteredValue: { stringValue: s } }), number_ = n => ({ userEnteredValue: { numberValue: n } });
-  /** Отметка шага. Лист каждый раз перечитываем: после оплаты строки сдвигаются. */
-  async function mark(id, i) {
-    const p = await projects(0), x = find(p, id);
-    if (p.error) throw new Error('Нет связи, отметка не записана');
+  /** Отметка шага: сразу в памяти телефона, в таблицу уходит следом. Ждать сеть нельзя: два запроса — это пять секунд на каждую галочку (25.12.2026). */
+  async function mark(id, step, on) {
+    const x = find(await projects(Infinity), id);
     if (!x) throw new Error('Проект уже убран с листа');
-    const on = !x.done[i];
-    await sheet('update_spreadsheet', { requests: [put(p, x.row, p.steps[i], text_(on ? 'Да' : 'Нет'))] }, UUID.string()); // дату оплаты и публикации лист ставит сам
-    x.done[i] = on; keep('projects', p);
+    const own = idOf(x);
+    if (x.done[step] !== on) keep('marks', [...waiting().filter(m => m.id !== own || m.step !== step), { id: own, step, on }]);
+    x.done[step] = on;
     return x;
+  }
+  /** Отправить отметки. Строку каждый раз сверяем: после оплаты строки сдвигаются. Пишем точное «Да» или «Нет», поэтому повтор безвреден.
+      Отправляет кто-то один, иначе опоздавшее «Да» легло бы поверх свежего «Нет»: замок держим 25 секунд, и кто его потерял, больше ничего не пишет.
+      Возвращает свежий лист, если отправлял. */
+  async function flush(after) {
+    const HOLD = 25000, me = UUID.string(), lock = () => load('sending'), hold = () => keep('sending', { by: me, at: Date.now() }), free = l => !l || !l.by || Date.now() - l.at > HOLD, still = () => { const l = lock(); return !!l && l.by === me && !free(l); };
+    if (!waiting().length || !free(lock())) return null;
+    const began = Date.now(); let p = null, count = 0; hold();
+    try {
+      for (let list; (list = waiting()).length;) {
+        hold(); p = await pull(load('projects'), { still }); if (!still()) return null;
+        const cells = [];
+        for (const m of list) { const x = find(p, m.id); if (x && x.done[m.step] !== m.on) { x.done[m.step] = m.on; cells.push(put(p, x.row, p.steps[m.step], text_(m.on ? 'Да' : 'Нет'))); } }
+        hold(); if (cells.length) await sheet('update_spreadsheet', { requests: cells }, UUID.string(), { still }); // даты публикации и оплаты лист ставит сам
+        if (!still()) return null;
+        count += cells.length; p.at = Date.now(); keep('projects', p);
+        keep('marks', waiting().filter(m => !list.some(q => q.id === m.id && q.step === m.step && q.on === m.on))); // пока отправляли, могли нажать ещё
+      }
+      lately({ что: 'отметки в таблице: ' + count, после: after, мс: Date.now() - began });
+      return p;
+    } catch (e) { lately({ что: 'отметки не ушли', после: after, мс: Date.now() - began, ошибка: e.message }); throw e; }
+    finally { if (still()) keep('sending', null); }
   }
   const DO = {
     entry: {
@@ -579,7 +610,7 @@ module.exports = async LIFE => {
       },
       async undo(s) { const l = s.last; if (!l) return; if (await cancel(l.id)) Object.assign(s, { last: null, note: 'Запись отменена' }); else Object.assign(s, { last: null, note: 'Уже на сайте, удалите там' }); },
     },
-    board: { open(s, id) { s.open = id; }, close(s) { s.open = ''; }, async mark(s, i) { s.open = idOf(await mark(s.open, +i)); } },
+    board: { open(s, id) { s.open = id; }, close(s) { s.open = ''; }, async mark(s, what) { const [i, on] = what.split(':'); s.open = idOf(await mark(s.open, +i, on === '1')); } },
     blog: { month(s, m) { s.month = m; } },
   };
   /** Касание кнопки в виджете. Ошибку показывает сам виджет. */
@@ -617,18 +648,22 @@ module.exports = async LIFE => {
     }
     w.url = kind.link();
     // Чаще 15 минут iPhone всё равно не обновляет; в полночь меняется «в день».
-    const night = (serial(today()) + 1) * DAY - ZONE + 6e4, next = Date.now() + (reply(name) ? 1 : d.error ? 5 : 15) * MINUTE;
+    const night = (serial(today()) + 1) * DAY - ZONE + 6e4, next = Date.now() + (kind.read === projects && waiting().length && !d.error ? 0.25 : reply(name) ? 1 : d.error ? 5 : 15) * MINUTE; // неотправленную отметку дошлём первым же обновлением
     w.refreshAfterDate = new Date(Math.min(next, night));
     return w;
   }
 
   /* ---------- Что уже сработало на телефоне ---------- */
-  /** Какие виджеты и кнопки хоть раз сработали: строка sync/widgets в «Базе», чтобы проверять без скриншотов. Ни сумм, ни ключей в ней нет. */
-  const seen = (what, more) => { const x = load('seen') || { all: {} }; if (x.all[what]) return; x.all[what] = { at: new Date().toISOString(), ...more }; keep('seen', { all: x.all, send: true }); };
-  /** Отправляем только новое и только вместе с обычным обновлением: касание этого не ждёт. */
+  /** Какие виджеты и кнопки хоть раз сработали и сколько заняли последние касания: строка sync/widgets в «Базе», чтобы проверять без скриншотов. Ни сумм, ни ключей в ней нет. */
+  const seen = (what, more) => { const x = load('seen') || { all: {} }; if (x.all[what]) return; x.all[what] = { at: new Date().toISOString(), ...more }; keep('seen', { ...x, send: true }); };
+  function lately(entry) { const x = load('seen') || { all: {} }; x.all.последние = [...(x.all.последние || []), { at: new Date().toISOString(), ...entry }].slice(-14); keep('seen', { ...x, send: true }); }
+  /** Перерисовка после касания: через сколько она началась. */
+  const redrawn = (kind, end) => { const x = load('seen'), last = x && (x.all.последние || []).filter(e => e.вид === kind).at(-1); if (last && !last.показ) { last.показ = Date.now() - end; keep('seen', { ...x, send: true }); } };
+  /** Отправляем вместе с обычным обновлением или когда касание уже показано: человек этого не ждёт. */
   async function report() {
-    const x = load('seen'); if (!x || !x.send) return;
-    try { await ask('api', [{ op: 'set', path: 'sync/widgets', data: x.all }], 1, 5); const now = load('seen'); keep('seen', { all: now.all, send: Object.keys(now.all).length > Object.keys(x.all).length }); }
+    const x = load('seen'); if (!x || !x.send || Date.now() - (x.sent || 0) < MINUTE) return;
+    const was = JSON.stringify(x.all);
+    try { await ask('api', [{ op: 'set', path: 'sync/widgets', data: x.all }], { tries: 1, wait: 5 }); const now = load('seen'); keep('seen', { all: now.all, sent: Date.now(), send: JSON.stringify(now.all) !== was }); }
     catch (e) { /* в другой раз */ }
   }
 
@@ -680,19 +715,19 @@ module.exports = async LIFE => {
     }
   }
   async function project(id) {
-    let p = await projects(0), x = find(p, id);
-    if (p.error) return tell('Нет связи', 'Отметки можно менять, когда есть интернет.');
-    while (x) {
+    let x = find(await projects(QUARTER), id) || find(await projects(0), id), sending = Promise.resolve();
+    if (!x) return tell('Проекта нет в списке', 'Наверное, он уже оплачен.');
+    for (;;) {
       const i = await pick(nameOf(x) + ' · ' + usd(x.sum), x.due ? 'Срок ' + shortDay(x.due) : '', STEPS.map((s, n) => (x.done[n] ? '✓  ' : '○  ') + s));
-      if (i < 0) return;
-      try { x = await mark(idOf(x), i); } catch (e) { return tell('Не записано', e.message); }
-      if (i === 5 && x.done[5]) return tell('Оплачено ✓', 'Доход добавится в накопления, когда откроете сайт.');
+      if (i < 0) break;
+      x = await mark(idOf(x), i, !x.done[i]); sending = sending.then(() => flush('окна')).catch(() => {}); // следующее окно отправку не ждёт
+      if (i === 5 && x.done[5]) { await tell('Оплачено ✓', 'Доход добавится в накопления, когда откроете сайт.'); break; }
     }
+    await sending; if (waiting().length) await tell('Нет связи', 'Отметка сохранена на телефоне и отправится сама.');
   }
   /** Новый проект: в первую свободную строку, только значения. Отметки «Нет», даты и сумму в сумах считают формулы листа. */
   async function create() {
-    const p = await projects(0);
-    if (p.error) return tell('Нет связи', 'Проект можно добавить, когда есть интернет.');
+    let due = null;
     for (let problem = '', was = ['', '', '', '']; ;) {
       const a = new Alert(); a.title = 'Новый проект'; a.message = problem;
       a.addTextField('Рекламодатель', was[0]); a.addTextField('Стоимость, $', was[1]).setNumberPadKeyboard(); a.addTextField('Источник (можно пусто)', was[2]); a.addTextField('Подписчики (можно пусто)', was[3]).setNumberPadKeyboard();
@@ -701,19 +736,23 @@ module.exports = async LIFE => {
       was = [0, 1, 2, 3].map(n => String(a.textFieldValue(n) || '').trim());
       const who = title(was[0]), sum = Number(was[1].replace(/\D/g, '')), subs = Number(was[3].replace(/\D/g, ''));
       if (!who || !sum) { problem = who ? 'Укажите стоимость цифрами' : 'Укажите рекламодателя'; continue; }
-      let due = '';
-      if (await tell('Есть срок публикации?', '', 'Выбрать дату', 'Без срока') === 0) { const c = new DatePicker(); c.minimumDate = new Date(); const on = await c.pickDate().catch(() => null); if (on) due = new Date(on.getTime() + ZONE).toISOString().slice(0, 10); }
-      const now = await projects(0), { cols, free } = now;
-      if (now.error) return tell('Нет связи', 'Проект не добавлен.');
+      if (due === null) due = '';
+      if (!due && !problem.startsWith('Нет связи') && await tell('Есть срок публикации?', '', 'Выбрать дату', 'Без срока') === 0) { const c = new DatePicker(); c.minimumDate = new Date(); const on = await c.pickDate().catch(() => null); if (on) due = new Date(on.getTime() + ZONE).toISOString().slice(0, 10); }
+      const now = await projects(0).catch(e => ({ error: e.message })), { cols, free } = now;
+      if (now.error) { problem = 'Нет связи. Проект не добавлен, нажмите ещё раз.'; continue; }
       const cells = [[cols.who, text_(who)], [cols.kind, text_(i ? 'История' : 'Рилс')], [cols.sum, number_(sum)], ...(was[2] ? [[cols.from, text_(was[2])]] : []), ...(subs ? [[cols.subs, number_(subs)]] : []), ...(due ? [[cols.due, number_(serial(due) + 25569)]] : [])];
       await sheet('update_spreadsheet', { requests: cells.map(([c, v]) => put(now, free, c, v)) }, UUID.string());
-      await projects(0);
+      now.items.push({ row: free, who, kind: i ? 'История' : 'Рилс', sum, due, done: STEPS.map(() => false) }); keep('projects', { ...now, at: Date.now(), free: free + 1 });
       return tell('Проект добавлен ✓', who + ' · ' + usd(sum) + (due ? ' · до ' + shortDay(due) : ''));
     }
   }
   async function list() {
-    const p = await projects(0), f = board(p, today()), i = await pick('Проекты · ' + usd(f.sum), '', [...f.items.map(x => nameOf(x) + ' · ' + usd(x.sum)), '+ Новый проект']);
-    if (i >= 0) return i < f.items.length ? project(idOf(f.items[i])) : create();
+    for (let max = QUARTER; ;) { // список открывается сразу, каким его показывает виджет; свежий — по кнопке
+      const p = await projects(max), f = board(p, today()), n = f.items.length, i = await pick('Проекты · ' + usd(f.sum), p.error || '', [...f.items.map(x => nameOf(x) + ' · ' + usd(x.sum)), '+ Новый проект', 'Обновить список']);
+      if (i < 0) return;
+      if (i <= n) return i < n ? project(idOf(f.items[i])) : create();
+      max = 0;
+    }
   }
   async function menu() {
     const d = await base(0), f = budget(d, today()), names = Object.keys(KINDS);
@@ -730,14 +769,25 @@ module.exports = async LIFE => {
   const tap = args.widgetAction && args.widgetAction.id, [fam, kind] = String(tap || '').split(':'), made = scripts(), own = kindOf(Script.name());
   if (config.runsInWidget || tap) {
     const began = Date.now(), size = config.widgetFamily || fam || 'medium';
-    if (tap) { await act(tap); seen('касание: ' + tap.split(':').slice(0, 3).join(' '), { мс: Date.now() - began, ответ: of(kind).note || 'без ошибок' }); }
+    if (tap) {
+      const what = tap.split(':').slice(0, 3).join(' '), code = files.joinPath(files.libraryDirectory(), 'life-os-widget.js'), slow = files.fileExists(code) && began - files.modificationDate(code) < 4000;
+      await act(tap); state.tap = { kind, end: Date.now() }; keep('state', state);
+      seen('касание: ' + what, { мс: Date.now() - began, ответ: of(kind).note || 'без ошибок' });
+      lately({ что: what, вид: kind, мс: Date.now() - began, где: config.runsInApp ? 'приложение' : 'виджет', ...(slow ? { код: 'скачан перед касанием' } : {}) });
+    }
     // Вид задаёт имя скрипта, а если оно общее — слово в Parameter.
     const word = String(args.widgetParameter || '').trim(), name = kind || own || kindOf(word);
     if (!name && word) return Script.setWidget(notice(BLUE, 'Life OS', 'Не понял «' + word + '». Впишите: ' + Object.values(KINDS).map(x => x.param).join(', '), /^accessory/.test(config.widgetFamily || '')));
     // Сразу после касания показываем то, что уже есть на телефоне: сеть ответила бы только через пару секунд.
-    const calm_ = Date.now() - (state.at || 0) > 9e4; if (!tap) seen('виджет: ' + size + ' ' + (name || 'budget'), { скрипт: Script.name(), экран: screen.width + '×' + screen.height });
-    const [w] = await Promise.all([build(name || 'budget', size, calm_ ? 60000 : Infinity), calm_ && report()]);
-    return Script.setWidget(w);
+    const show = name || 'budget', idle = Date.now() - (state.at || 0), calm_ = idle > 9e4, due = waiting().length > 0 && idle > 1e4, own_ = KINDS[show].read === projects;
+    if (!tap) { seen('виджет: ' + size + ' ' + show, { скрипт: Script.name(), экран: screen.width + '×' + screen.height }); if (state.tap && state.tap.kind === show && idle < 1e4) redrawn(show, state.tap.end); }
+    const [w] = await Promise.all([build(show, size, due && own_ ? 0 : calm_ ? 60000 : Infinity), calm_ && report(), due && !own_ && flush('обновления').catch(() => {})]);
+    Script.setWidget(w);
+    if (!tap) return;
+    // Ответ готов: отпускаем iPhone перерисовать виджеты, а отметки отправляем следом. Не успеем — отправит следующее обновление.
+    Script.complete();
+    await flush('касания').catch(() => {}); await report();
+    return;
   }
   const q = args.queryParameters || {}, sent = report();
   try {
