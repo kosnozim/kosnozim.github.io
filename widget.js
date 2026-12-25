@@ -657,8 +657,12 @@ module.exports = async LIFE => {
   /** Какие виджеты и кнопки хоть раз сработали и сколько заняли последние касания: строка sync/widgets в «Базе», чтобы проверять без скриншотов. Ни сумм, ни ключей в ней нет. */
   const seen = (what, more) => { const x = load('seen') || { all: {} }; if (x.all[what]) return; x.all[what] = { at: new Date().toISOString(), ...more }; keep('seen', { ...x, send: true }); };
   function lately(entry) { const x = load('seen') || { all: {} }; x.all.последние = [...(x.all.последние || []), { at: new Date().toISOString(), ...entry }].slice(-14); keep('seen', { ...x, send: true }); }
-  /** Перерисовка после касания: через сколько она началась. */
-  const redrawn = (kind, end) => { const x = load('seen'), last = x && (x.all.последние || []).filter(e => e.вид === kind).at(-1); if (last && !last.показ) { last.показ = Date.now() - end; keep('seen', { ...x, send: true }); } };
+  /** Перерисовка после касания: через сколько iPhone её начал (показ), сколько она заняла (кадр) и сколько других виджетов он нарисовал раньше. */
+  function redrawn(kind, began) {
+    const x = load('seen'), last = x && (x.all.последние || []).filter(e => e.вид).at(-1); if (!last || last.показ !== undefined) return;
+    if (last.вид === kind) Object.assign(last, { показ: began - Date.parse(last.at), кадр: Date.now() - began }); else last.раньше = (last.раньше || 0) + 1;
+    keep('seen', { ...x, send: true });
+  }
   /** Отправляем вместе с обычным обновлением или когда касание уже показано: человек этого не ждёт. */
   async function report() {
     const x = load('seen'); if (!x || !x.send || Date.now() - (x.sent || 0) < MINUTE) return;
@@ -669,23 +673,39 @@ module.exports = async LIFE => {
 
   /* ---------- Отдельный скрипт на каждый вид ---------- */
   const SCRIPTS = { budget: ['Бюджет', 'blue', 'wallet'], board: ['Проекты', 'purple', 'tasks'], savings: ['Накопления', 'green', 'piggy-bank'], blog: ['Блог', 'teal', 'chart-bar'], promo: ['Реклама', 'deep-purple', 'bullhorn'], entry: ['Расход', 'red', 'plus-circle'] };
+  /** Папки, где Scriptable хранит скрипты: iCloud (если включён) и сам телефон. */
+  const homes = () => ['iCloud', 'local'].flatMap(place => { try { const f = FileManager[place](), dir = f.documentsDirectory(); return [{ place, f, at: name => f.joinPath(dir, name + '.js') }]; } catch (e) { return []; } });
   /** Копии загрузчика с именами видов: в настройке виджета вид выбирают из списка Script, слово в Parameter не нужно (25.12.2026 с ним у владельца не вышло).
       Делаем один раз на личную ссылку, поэтому лишние можно удалить. Чужой скрипт с таким же именем не трогаем. */
   function scripts(again) {
-    const was = load('scripts');
+    const was = load('scripts'), self = Script.name();
     if (!again && was && was.link === LIFE.link) return was;
-    for (const place of ['iCloud', 'local']) {
+    for (const { place, f, at } of homes()) {
       try {
-        const f = FileManager[place](), at = name => f.joinPath(f.documentsDirectory(), name + '.js'), self = Script.name();
         if (!f.fileExists(at(self))) continue;
         const code = f.readString(at(self)).replace(/^(\/\/ (Variables used by Scriptable|These must be at the very top|icon-color:|share-sheet-inputs:).*\n)+/, '');
         const free = file => { try { return !f.fileExists(file) || f.readString(file).includes('life-os-widget.js'); } catch (e) { return false; } };
         for (const [name, color, glyph] of Object.values(SCRIPTS)) if (name !== self && free(at(name))) f.writeString(at(name), `// Variables used by Scriptable.\n// These must be at the very top of the file. Do not edit.\n// icon-color: ${color}; icon-glyph: ${glyph};\n${code}`);
         const now = { link: LIFE.link, told: !!again }; keep('scripts', now); seen('скрипты созданы', { где: place });
         return now;
-      } catch (e) { /* iCloud выключен: скрипты лежат на телефоне */ }
+      } catch (e) { logError(e); }
     }
     return null;
+  }
+  /** Загрузчики, вставленные до вечера 25.12.2026, принимали касание кнопки за запуск из приложения и перед каждым касанием заново скачивали этот файл:
+      около секунды, а при плохой связи до восьми. Правим их прямо на телефоне: тот, что запущен, и копии с именами видов. Незнакомый текст не трогаем. */
+  const MEND = [['const files = FileManager.local(), path', 'const began = Date.now(), files = FileManager.local(), path'], ['const tapped = Object', 'const tapped = !!args.widgetAction || Object'],
+    ['try { await life()(LIFE); }\nfinally { if (Date.now()', 'let quick = false;\ntry { quick = await life()({ ...LIFE, loader: 2, began }); }\nfinally { if (!quick && Date.now()']];
+  function mend() {
+    const tries = load('mend') || 0; if (LIFE.loader >= 2 || tries > 40) return; // файл скрипта не нашёлся — не искать его вечно
+    keep('mend', tries + 1);
+    for (const { f, at } of homes()) for (const name of new Set([Script.name(), ...Object.values(SCRIPTS).map(x => x[0])])) {
+      try {
+        const file = at(name), old = f.fileExists(file) ? f.readString(file) : ''; if (!MEND.every(([a]) => old.split(a).length === 2)) continue;
+        const text = MEND.reduce((s, [a, b]) => s.replace(a, () => b), old); f.writeString(file, text);
+        if (f.readString(file) === text) seen('загрузчик исправлен: ' + name); else f.writeString(file, old);
+      } catch (e) { logError(e); }
+    }
   }
 
   /* ---------- Окна в приложении ---------- */
@@ -766,26 +786,26 @@ module.exports = async LIFE => {
     + (made ? 'Выберите по имени:\n' + Object.values(SCRIPTS).map(x => x[0]).join(', ') + '.\nParameter оставьте пустым.' : 'Выберите ' + Script.name() + ', а в Parameter впишите одно слово:\n' + Object.values(KINDS).map(x => x.param).join(', ') + '.'));
 
   if (!server) throw new Error('Нет личной ссылки. Скопируйте код на сайте: «Настройки» → «Виджеты».');
+  mend();
   const tap = args.widgetAction && args.widgetAction.id, [fam, kind] = String(tap || '').split(':'), made = scripts(), own = kindOf(Script.name());
   if (config.runsInWidget || tap) {
-    const began = Date.now(), size = config.widgetFamily || fam || 'medium';
-    if (tap) {
-      const what = tap.split(':').slice(0, 3).join(' '), code = files.joinPath(files.libraryDirectory(), 'life-os-widget.js'), slow = files.fileExists(code) && began - files.modificationDate(code) < 4000;
-      await act(tap); state.tap = { kind, end: Date.now() }; keep('state', state);
-      seen('касание: ' + what, { мс: Date.now() - began, ответ: of(kind).note || 'без ошибок' });
-      lately({ что: what, вид: kind, мс: Date.now() - began, где: config.runsInApp ? 'приложение' : 'виджет', ...(slow ? { код: 'скачан перед касанием' } : {}) });
-    }
+    const began = Date.now(), size = config.widgetFamily || fam || 'medium', since = LIFE.began || began;
+    if (tap) await act(tap);
+    const acted = Date.now();
     // Вид задаёт имя скрипта, а если оно общее — слово в Parameter.
     const word = String(args.widgetParameter || '').trim(), name = kind || own || kindOf(word);
     if (!name && word) return Script.setWidget(notice(BLUE, 'Life OS', 'Не понял «' + word + '». Впишите: ' + Object.values(KINDS).map(x => x.param).join(', '), /^accessory/.test(config.widgetFamily || '')));
     // Сразу после касания показываем то, что уже есть на телефоне: сеть ответила бы только через пару секунд.
-    const show = name || 'budget', idle = Date.now() - (state.at || 0), calm_ = idle > 9e4, due = waiting().length > 0 && idle > 1e4, own_ = KINDS[show].read === projects;
-    if (!tap) { seen('виджет: ' + size + ' ' + show, { скрипт: Script.name(), экран: screen.width + '×' + screen.height }); if (state.tap && state.tap.kind === show && idle < 1e4) redrawn(show, state.tap.end); }
+    const show = name || 'budget', idle = Date.now() - (state.at || 0), quick = idle < 1e4, calm_ = idle > 9e4, due = waiting().length > 0 && !quick, own_ = KINDS[show].read === projects;
+    if (!tap) seen('виджет: ' + size + ' ' + show, { скрипт: Script.name(), экран: screen.width + '×' + screen.height });
     const [w] = await Promise.all([build(show, size, due && own_ ? 0 : calm_ ? 60000 : Infinity), calm_ && report(), due && !own_ && flush('обновления').catch(() => {})]);
     Script.setWidget(w);
-    if (!tap) return;
-    // Ответ готов: отпускаем iPhone перерисовать виджеты, а отметки отправляем следом. Не успеем — отправит следующее обновление.
+    if (!tap) { if (quick) redrawn(show, since); return quick; } // после касания загрузчик не должен качать новую версию: человек смотрит на экран
+    const what = tap.split(':').slice(0, 3).join(' '), spent = acted - began;
+    lately({ что: what, вид: kind, ...(LIFE.began ? { запуск: began - since } : { загрузчик: 'старый, качает код' }), мс: spent, рисунок: Date.now() - acted, где: config.runsInApp ? 'приложение' : 'виджет' });
+    // Ответ готов: отпускаем iPhone перерисовать виджеты, всё остальное — следом. Не успеем отправить отметки — отправит следующее обновление.
     Script.complete();
+    seen('касание: ' + what, { мс: spent, ответ: of(kind).note || 'без ошибок' });
     await flush('касания').catch(() => {}); await report();
     return;
   }
