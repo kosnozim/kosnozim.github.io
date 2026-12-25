@@ -12,8 +12,9 @@
   for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = dark ? '#111923' : '#f5f6fa';
 
   /* ---------- Личная ссылка ---------- */
+  const hash = location.hash, start = hash.startsWith('#start'); // start — пришли по синей полосе прежнего адреса
   const parse = text => { const m = String(text).match(/~([\w-]{20,})\.([\w-]{40,})/); return m && { id: m[1], key: m[2] }; };
-  let link = parse(location.hash), known = null;
+  let link = parse(hash), known = null;
   try { known = JSON.parse(read(LINK)); } catch { /* испорчена — спросим заново */ }
   const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -22,7 +23,8 @@
     const input = make('input', { type: 'url', placeholder: 'Личная ссылка', autocomplete: 'off', ariaLabel: 'Личная ссылка' });
     const note = make('p', { className: 'bad', textContent: problem || '', hidden: !problem });
     const form = make('form', { className: 'gate', noValidate: true }, make('h1', { textContent: 'Life OS' }),
-      make('p', { textContent: app ? 'Вставьте личную ссылку: это полный адрес сайта в Safari, с длинным ключом после знака #.' : 'Вставьте личную ссылку. Её открывает синяя полоса на прежнем адресе сайта.' }), note, input, make('button', { type: 'submit', textContent: 'Открыть' }));
+      make('p', { textContent: 'Нужна личная ссылка. На компьютере откройте сайт: «Настройки» → «Личная ссылка» → «Показать» и наведите камеру телефона на квадратный код.' }),
+      make('p', { textContent: 'Или скопируйте ссылку там же и вставьте сюда:' }), note, input, make('button', { type: 'submit', textContent: 'Открыть' }));
     form.onsubmit = e => {
       e.preventDefault();
       const next = parse(input.value);
@@ -40,15 +42,17 @@
       make('button', { type: 'button', textContent: 'Вернуться к своему сайту', onclick: () => answer(false) }),
       make('button', { type: 'button', className: 'quiet', textContent: 'Перейти и стереть данные на этом устройстве', onclick: () => answer(true) }))));
     if (go) { try { localStorage.clear(); await caches.delete('life-code'); } catch { /* память закрыта */ } }
-    else { link = known; history.replaceState(null, '', location.pathname); }
+    else link = known;
     root.replaceChildren();
   }
   link ||= known;
   if (!link?.id || !link.key) return gate();
   write(LINK, JSON.stringify(link));
-  // В Safari на iPhone ключ остаётся в адресе: у иконки на экране «Домой» своя память, и ключ она узнаёт только из ссылки.
-  const tail = iphone && !app ? '~' + link.id + '.' + link.key : '';
-  if (!tail && location.hash.includes('~')) history.replaceState(null, '', location.pathname);
+  /* На iPhone ключ всегда остаётся в адресе. Страницу перекладывают из окошка старой иконки в Safari, оттуда — на экран «Домой»,
+     и у каждого своя память: ключ едет только в ссылке. На «приложение» (app) полагаться нельзя: окошко старой иконки
+     тоже называет себя приложением, и сайт там уже прятал ключ (25.12.2026). */
+  const tail = iphone ? '~' + link.id + '.' + link.key : '', place = start ? '' : hash.slice(1).split('~')[0];
+  history.replaceState(null, '', location.pathname + (place || tail ? '#' + place + tail : ''));
 
   /* ---------- Сервер ---------- */
   let refused = false;
@@ -110,7 +114,7 @@
     if (starter) window.lifeStarter = starter;
     window.lifeBuild = number(text);
     window.lifeHome = {
-      call, have, tail, app, lasting: write('life-test', '1'),
+      call, have, tail, app, lasting: write('life-test', '1'), link: location.origin + location.pathname + '#~' + link.id + '.' + link.key,
       /** Экран открылся: код рабочий. */
       started() { write(BOOT, null); },
       /** Новая версия сайта: скачать, чтобы следующий запуск был уже с ней. */
@@ -128,8 +132,8 @@
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
   if (!iphone) document.head.append(make('link', { rel: 'manifest', href: 'app.webmanifest' }));
-  else if (!app && !read('life-hint')) {
-    const bar = make('div', { className: 'homebar' }, make('span', { textContent: 'Чтобы сайт стал приложением: «Поделиться» → «На экран „Домой“»' }),
+  else if (!read('life-hint') && (!app || start || !hash.includes('~'))) { // своя иконка всегда открывает ссылку с ключом
+    const bar = make('div', { className: 'homebar' }, make('span', { textContent: 'Чтобы сайт стал приложением: «Поделиться» → «На экран „Домой“». Нет такого пункта — сначала нажмите компас' }),
       make('button', { type: 'button', textContent: '×', ariaLabel: 'Скрыть', onclick: () => { bar.remove(); write('life-hint', '1'); } }));
     document.body.prepend(bar);
   }

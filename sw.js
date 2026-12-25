@@ -1,5 +1,5 @@
 /* Загрузчик, иконка и шрифты лежат на устройстве: сайт открывается сразу и без связи. Данные через этот файл не проходят. */
-const SHELL = 'life-shell-1', FONTS = 'life-fonts', FILES = ['./', 'load.js', 'icon-180.png'];
+const SHELL = 'life-shell-2', FONTS = 'life-fonts', FILES = ['./', 'load.js', 'icon-180.png'];
 const root = new URL('./', location.href);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const box = await caches.open(SHELL);
@@ -7,8 +7,12 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name.startsWith('life-shell-') && name !== SHELL) await caches.delete(name);
+  let before = false;
+  for (const name of await caches.keys()) if (name.startsWith('life-shell-') && name !== SHELL) { before = true; await caches.delete(name); }
   await self.clients.claim();
+  // Новый номер SHELL — важное исправление загрузчика: открытые страницы перезапускаем, чтобы оно подействовало сразу.
+  // Перехода не ждём (без await): страница ждала бы, пока включится этот файл, а он ждал бы её, и сайт завис бы.
+  if (before) for (const c of await self.clients.matchAll({ type: 'window' })) { const page = new URL(c.url); page.hash = ''; c.navigate?.(page.href).catch(() => {}); }
 })()));
 /** Сразу отдаём копию, а свежую берём следом: она пригодится в следующий раз. */
 async function fromDevice(name, key, request, event) {
