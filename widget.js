@@ -32,16 +32,16 @@ module.exports = async LIFE => {
   const keep = (name, value) => { try { files.writeString(path(name), JSON.stringify(value)); } catch (e) { logError(e); } };
   const [, server, key] = String(LIFE.link).match(/~([\w-]{20,})\.([\w-]{40,})/) || [];
   /** Все запросы можно повторять: запись с тем же номером второй раз ничего не меняет. */
-  async function ask(name, body) {
-    for (let i = 0; ; i++) {
+  async function ask(name, body, tries = 2, wait = 9) {
+    for (let i = 1; ; i++) {
       try {
         const r = new Request('https://script.google.com/macros/s/' + server + '/exec');
-        r.method = 'POST'; r.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; r.timeoutInterval = 9 + i * 4;
+        r.method = 'POST'; r.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; r.timeoutInterval = wait + (i - 1) * 4;
         r.body = JSON.stringify({ key, name, body });
         const answer = JSON.parse(await r.loadString());
         if (answer.error) throw Object.assign(new Error(answer.code === 'key' ? 'Ссылка устарела. Скопируйте код на сайте заново.' : answer.error), { code: answer.code || 'server' });
         return answer.value;
-      } catch (e) { if (e.code || i === 1) throw e.code ? e : new Error('Нет связи'); }
+      } catch (e) { if (e.code || i >= tries) throw e.code ? e : new Error('Нет связи'); }
     }
   }
 
@@ -181,9 +181,9 @@ module.exports = async LIFE => {
   const screen = Device.screenSize(), [side, long] = [screen.width || 420, screen.height || 912].sort((a, b) => a - b);
   const SIZE = { 375: [155, 329, 345], 390: [158, 338, 354], 393: [158, 338, 354], 402: [162, 342, 358], 414: [169, 360, 379], 420: [172, 366, 381.6], 428: [170, 364, 382], 430: [170, 364, 382], 440: [170, 364, 382] };
   const known = long > side * 2 && SIZE[side], [tiny, wide, big, high] = known ? [...known, 2 * known[2] - known[0]] : [0.386, 0.827, 0.864, 1.33].map(n => side * n), k = tiny / 162, Z = n => n * k;
-  /** Что рисуем сейчас: размер, сам виджет, ширина между полями, низ содержимого и сколько высоты уже занято. */
-  let shape = 'medium', page, W = 0, end = 0, y = 0;
-  const begin = (w, fam) => { shape = fam; page = w; y = 0; W = (fam === 'small' ? tiny : wide) / k - 40; end = { small: tiny, medium: tiny, large: big, tall: high }[fam] / k - 20; w.setPadding(0, Z(20), Z(20), Z(20)); };
+  /** Что рисуем сейчас: размер, сам виджет, цвет фона, ширина между полями, низ содержимого и сколько высоты уже занято. */
+  let shape = 'medium', page, soil, W = 0, end = 0, y = 0;
+  const begin = (w, fam, look) => { shape = fam; page = w; soil = look.ground; y = 0; W = (fam === 'small' ? tiny : wide) / k - 40; end = { small: tiny, medium: tiny, large: big, tall: high }[fam] / k - 20; w.setPadding(0, Z(20), Z(20), Z(20)); };
   const took = (to, h) => { if (to === page) y += h; };
 
   /* Цвет — один или [светлая, тёмная] */
@@ -236,16 +236,21 @@ module.exports = async LIFE => {
 
   /** Кнопка прямо в виджете: Scriptable 1.8, iOS 17. id — «размер:вид:действие:что». */
   const canPress = typeof new ListWidget().addStack().setAction === 'function';
-  const press = (to, label, ...id) => { if (canPress) to.setAction(label, { id: [shape, ...id].map(encodeURIComponent).join(':') }); return to; };
+  const press = (to, label, ...id) => {
+    if (!canPress) return to;
+    if (!to.backgroundColor) to.backgroundColor = tone(soil.map(c => c + '03')); // фон цвета виджета, глазу не виден: без него пустые места внутри кнопки касание пропускают
+    to.setAction(label, { id: [shape, ...id].map(encodeURIComponent).join(':') });
+    return to;
+  };
   /** Кнопка-контур: значок и слово в тонкой рамке. */
   const quiet = (to, name, word, color) => { const b = line(to); Object.assign(b, { size: new Size(0, Z(32)), cornerRadius: Z(16), borderWidth: 1, borderColor: tone('#FFFFFF33') }); b.setPadding(0, Z(12.6), 0, Z(15.7)); icon(b, name, 19, color, 24); gap(b, 6.7); say(b, word, 17, 'semibold', color); return b; };
   /** Плитка точного размера, подпись по центру. */
   const tile = (to, w, h, ground, label, size, color, { r = 10, two = false } = {}) => cell(to, w, h, b => { Object.assign(b, { cornerRadius: Z(r), backgroundColor: tone(ground) }); if (typeof label === 'function') return label(b); const t = say(b, label, size, 'semibold', color, 0.7); if (two) { t.lineLimit = 2; t.centerAlignText(); } });
 
-  const BLUE = { ground: ['#1B3A6B', '#14294D'], ink: '#FFFFFF', gray: '#FFFFFFC4', fill: '#8AB8FF', well: '#FFFFFF2E', bad: '#FF9A8F' };
-  const GREEN = { ground: ['#0F5132', '#0B3A25'], ink: '#FFFFFF', gray: '#FFFFFFC4', up: '#7FE3A8', down: '#FFA69C', well: '#FFFFFF2E' };
-  const VIOLET = { ground: ['#43297A', '#321E5E'], ink: '#FFFFFF', gray: '#FFFFFFC9', gold: '#FFD166', lilac: '#BFA6FF', bad: '#FFA69C', well: '#FFFFFF2E' };
-  const WHITE = { ground: ['#FFFFFF', '#16202E'], ink: ['#14294D', '#EFEFEF'], gray: ['#5B6B85', '#B4BECC'], up: ['#14804A', '#6FD3A0'], down: ['#C93B45', '#FF9A8F'], now: ['#E3ECFF', '#2A3D66'], line: ['#14294D26', '#EFEFEF33'], blue: ['#2563EB', '#8AB8FF'], tile: ['#E3ECFF', '#26375C'], key: ['#EEF1F6', '#26313F'] };
+  const BLUE = { ground: ['#1B3A6B', '#14294D'], ink: '#FFFFFF', gray: '#FFFFFFC4', fill: '#8AB8FF', well: '#FFFFFF2E', bad: '#FF9A8F', ok: '#7FE3A8' };
+  const GREEN = { ground: ['#0F5132', '#0B3A25'], ink: '#FFFFFF', gray: '#FFFFFFC4', up: '#7FE3A8', down: '#FFA69C', well: '#FFFFFF2E', bad: '#FFA69C', ok: '#7FE3A8' };
+  const VIOLET = { ground: ['#43297A', '#321E5E'], ink: '#FFFFFF', gray: '#FFFFFFC9', gold: '#FFD166', lilac: '#BFA6FF', bad: '#FFA69C', well: '#FFFFFF2E', ok: '#7FE3A8' };
+  const WHITE = { ground: ['#FFFFFF', '#16202E'], ink: ['#14294D', '#EFEFEF'], gray: ['#5B6B85', '#B4BECC'], up: ['#14804A', '#6FD3A0'], down: ['#C93B45', '#FF9A8F'], now: ['#E3ECFF', '#2A3D66'], line: ['#14294D26', '#EFEFEF33'], blue: ['#2563EB', '#8AB8FF'], tile: ['#E3ECFF', '#26375C'], key: ['#EEF1F6', '#26313F'], bad: ['#C93B45', '#FF9A8F'], ok: ['#14804A', '#6FD3A0'] };
   const plain = { ink: '#FFFFFF', gray: '#FFFFFF99' }; // экран блокировки красит сам
 
   const site = (part = '') => LIFE.link.replace(/#[^~]*/, '#' + part);
@@ -257,11 +262,15 @@ module.exports = async LIFE => {
   const PAUSE = 6e5, UNDO = 9e5, all_ = load('state') || {}, state = Date.now() - (all_.at || 0) < PAUSE ? all_ : { entry: { last: all_.entry && all_.entry.last } };
   const of = kind => (state[kind] ||= {});
 
+  /** Ответ на касание «Обновить» — минуту вместо подписи. Цифры чаще всего прежние, и без ответа кажется, что кнопка не работает (25.12.2026). */
+  const MINUTE = 6e4, clock = at => new Date(at + ZONE).toISOString().slice(11, 16);
+  const reply = kind => { const s = state[kind]; return !s || Date.now() - (s.told || 0) >= MINUTE ? null : s.note ? { text: s.note, tint: 'bad' } : s.fresh ? { text: (shape === 'small' ? '✓ ' : 'Обновлено в ') + clock(s.told), tint: 'ok' } : null; };
+
   /* ---------- Общие части ---------- */
   const TOP = 40.7; // верхнее поле и первая строка
   /** Первая строка: подпись и «Обновить» в углу. Кнопка занимает и верхнее поле: попасть легче. */
-  const first = (to, kind, label, color, size = 17, room = 9) => {
-    const s = band(to, TOP); s.bottomAlignContent(); say(s, label, size, 'regular', color, 0.7); s.addSpacer();
+  const first = (to, kind, label, color, size = 17, room = 22) => {
+    const s = band(to, TOP), r_ = kind && reply(kind); s.bottomAlignContent(); say(s, r_ ? r_.text : label, size, r_ ? 'semibold' : 'regular', r_ ? KINDS[kind].look[r_.tint] : color, 0.7); s.addSpacer();
     if (!kind || !canPress) return blank(s, 1, TOP);
     const b = column(s); b.size = new Size(Z(19 + room), Z(TOP)); b.addSpacer(); const r = line(b); gap(r, room); icon(r, 'again', 19, color); gap(b, 0.9); press(b, 'Обновить', kind, 'refresh');
   };
@@ -401,7 +410,7 @@ module.exports = async LIFE => {
           return;
         }
         const tight = fam === 'medium' && f.due > 0;
-        first(w, 'promo', 'Ждём с рекламы · ' + (old || sums), c.gray); hero(w, usd(f.sum), c.ink, tight ? 34 : 35.3, tight ? 1.5 : 2.1);
+        first(w, 'promo', 'Ждём с рекламы · ' + (old || sums), c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tight ? 34 : 35.3, tight ? 1.5 : 2.1);
         gap(w, tight ? 5.6 : 7.2); bar(w, tight ? 12 : 20, parts); gap(w, tight ? 5 : 10);
         const s = band(w, tight ? 19.1 : 20.3), z = tight ? 16 : 17; say(s, 'К оплате ' + usd(f.due), z, 'semibold', c.gold, 0.7); s.addSpacer(); say(s, 'В работе ' + usd(f.work), z, 'semibold', c.lilac, 0.7);
         if (tight) { gap(w, 2.5); text(w, 15.5, payers(f, 38, true), 13, 'regular', c.ink); }
@@ -445,13 +454,13 @@ module.exports = async LIFE => {
           return;
         }
         if (fam === 'medium') {
-          gap(w, 20.4); const h = band(w, 32); say(h, s.note || 'Ждём ' + usd(f.sum), s.note ? 13 : 19, 'bold', s.note ? c.bad : c.ink, 0.6); h.addSpacer(); if (old) { say(h, old, 13, 'regular', c.gray); gap(h, 6); }
+          gap(w, 20.4); const h = band(w, 32), r_ = reply('board'); say(h, r_ ? r_.text : 'Ждём ' + usd(f.sum), r_ ? 15 : 19, 'bold', r_ ? c[r_.tint] : c.ink, 0.6); h.addSpacer(); if (old) { say(h, old, 13, 'regular', c.gray); gap(h, 6); }
           const list = pages(h, 'board', f.items, 3, c.gray); if (canPress) press(right(h, 32, 32, q => icon(q, 'again', 19, c.gray)), 'Обновить', 'board', 'refresh');
           if (!list.length) return calm('check', 'Всё оплачено', c.gray);
           for (const x of list) { const r = band(w, 30); touch(r, x); say(r, nameOf(x), 17, 'semibold', c.ink, 0.7); r.addSpacer(); x.done.forEach((on, i) => { if (i) gap(r, 2.4); block(r, 9, 9, on ? (x.late ? c.bad : x.paid ? c.gold : c.lilac) : c.well, 5); }); right(r, 66, 20.3, q => say(q, usd(x.sum), 17, 'semibold', c.ink, 0.8)); }
           return;
         }
-        first(w, 'board', s.note || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), s.note ? c.bad : c.gray); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
+        first(w, 'board', 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
         if (!f.items.length) return calm('check', 'Всё оплачено', c.gray, plus);
         gap(w, tall ? 8.05 : 3.4);
         table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => {
@@ -501,7 +510,7 @@ module.exports = async LIFE => {
           grid(cols, [...Array.from({ length: n }, (_, i) => (r, w, h) => { const t = list[i]; if (!t) return blank(r, w, h); const b = tile(r, w, h, c.tile, t.name, size, c.blue, { two: true }); if (canPress) press(b, t.name, 'entry', 'save', t.cat + '|' + t.sub); else b.url = run({ do: 'add', cat: t.cat, sub: t.sub, person: t.person }); }),
             (r, w, h) => { const b = tile(r, w, h, c.key, canPress ? 'Ещё' : 'Другое', size, c.gray); if (canPress) press(b, 'Ещё категории', 'entry', 'more'); else b.url = run({ do: 'add' }); }], h);
         };
-        const said = s.note || (last && !sum ? 'Записано: ' + last.name + ', ' + money(last.sum) : ''), tint = s.note ? c.down : last && !sum ? c.up : f.over ? c.down : c.gray;
+        const r_ = reply('entry'), fresh = !!r_ && r_.tint === 'ok' && !sum, said = s.note || (fresh ? r_.text : last && !sum ? 'Записано: ' + last.name + ', ' + money(last.sum) : ''), tint = s.note ? c.down : fresh || (last && !sum) ? c.up : f.over ? c.down : c.gray;
         if (!canPress) { gap(w, 20.4); text(w, 20.3, 'Сегодня ' + short(f.today) + ' · ' + left_.toLowerCase(), 17, 'semibold', f.over ? c.down : c.ink); gap(w, 8); const n = { medium: 2, large: 6, tall: 10 }[fam]; return tiles(3, n, (end - y - 8 * (n - 1)) / n); }
         const keys = (cols, h) => grid(cols, KEYS[cols > 4 ? 'medium' : 'large'].map(k => (r, w, h) => press(tile(r, w, h, c.key, k === 'del' ? q => icon(q, 'erase', 22, c.ink) : k, 19, c.ink), k === 'del' ? 'Стереть цифру' : k, 'entry', 'key', k)), h);
         const pill = (to, w, word, ground, ink, label, ...id) => press(tile(to, w, 32, ground, word, 17, ink, { r: 16 }), label, 'entry', ...id), reload = to => press(cell(to, 32, 32, q => icon(q, 'again', 19, c.gray)), 'Обновить', 'entry', 'refresh');
@@ -517,7 +526,7 @@ module.exports = async LIFE => {
           if (sum) { amount(h, 30); press(tile(h, 92, 36, c.blue, 'Далее', 17, ['#FFFFFF', '#14294D'], { r: 18 }), 'Далее', 'entry', 'next'); }
           else {
             if (!said) { icon(h, 'wallet.bifold creditcard', 30, c.blue); gap(h, 12); }
-            names(h, s.note || (last ? last.name : 'Сегодня ' + short(f.today)), last && !s.note ? 'Записано ' + money(last.sum) : left_ + (old ? ' · ' + old : ''), last || !f.over ? c.gray : c.down, s.note ? c.down : last ? c.up : c.ink, 2.2); h.addSpacer(); (last ? undo : reload)(h);
+            names(h, s.note || (fresh ? r_.text : last ? last.name : 'Сегодня ' + short(f.today)), last && !s.note && !fresh ? 'Записано ' + money(last.sum) : left_ + (old ? ' · ' + old : ''), last || !f.over ? c.gray : c.down, s.note ? c.down : fresh || last ? c.up : c.ink, 2.2); h.addSpacer(); (last ? undo : reload)(h);
           }
           drop(76); keys(6, 34);
           return;
@@ -577,10 +586,11 @@ module.exports = async LIFE => {
   async function act(id) {
     const [, kind, name, ...more] = id.split(':').map(decodeURIComponent), s = of(kind), save = () => { state.at = Date.now(); keep('state', state); };
     let early = false; const done = () => { save(); early = true; };
-    s.note = '';
-    try { await (name === 'refresh' ? KINDS[kind].read(0) : name === 'page' ? (s.page = Number(more[0]) || 0) : DO[kind][name](s, more.join(':'), done)); }
+    s.note = ''; s.fresh = false;
+    try { await (name === 'refresh' ? KINDS[kind].read(0).then(d => { s.note = d.error || ''; s.fresh = !d.error; }) : name === 'page' ? (s.page = Number(more[0]) || 0) : DO[kind][name](s, more.join(':'), done)); }
     catch (e) { logError(e); s.note = e.message; }
-    if (early) { Object.assign(state, load('state')); of(kind).note = s.note; } // пока шла отправка, человек мог набрать следующую сумму
+    s.told = Date.now();
+    if (early) { Object.assign(state, load('state')); Object.assign(of(kind), { note: s.note, told: s.told }); } // пока шла отправка, человек мог набрать следующую сумму
     save();
   }
 
@@ -603,13 +613,23 @@ module.exports = async LIFE => {
       else if (fam === 'accessoryCircular') { w.addAccessoryWidgetBackground = true; for (const [i, s] of x.round.entries()) { const b = line(w); b.addSpacer(); say(b, s, (i ? 10 : 17) / k, i ? 'regular' : 'semibold', i ? plain.gray : plain.ink, 0.5); b.addSpacer(); } }
       else x.lines.forEach((s, i) => say(w, s, (i === 1 ? 16 : 13) / k, i === 2 ? 'regular' : 'semibold', i === 2 ? plain.gray : plain.ink, 0.6));
     } else {
-      w.backgroundColor = tone(kind.look.ground); begin(w, /Portrait$|^tall$/.test(fam) ? 'tall' : /^extra/.test(fam) ? 'large' : fam); kind.draw(w, shape, f, d);
+      w.backgroundColor = tone(kind.look.ground); begin(w, /Portrait$|^tall$/.test(fam) ? 'tall' : /^extra/.test(fam) ? 'large' : fam, kind.look); kind.draw(w, shape, f, d);
     }
     w.url = kind.link();
     // Чаще 15 минут iPhone всё равно не обновляет; в полночь меняется «в день».
-    const night = (serial(today()) + 1) * DAY - ZONE + 6e4, next = Date.now() + (d.error ? 5 : 15) * 6e4;
+    const night = (serial(today()) + 1) * DAY - ZONE + 6e4, next = Date.now() + (reply(name) ? 1 : d.error ? 5 : 15) * MINUTE;
     w.refreshAfterDate = new Date(Math.min(next, night));
     return w;
+  }
+
+  /* ---------- Что уже сработало на телефоне ---------- */
+  /** Какие виджеты и кнопки хоть раз сработали: строка sync/widgets в «Базе», чтобы проверять без скриншотов. Ни сумм, ни ключей в ней нет. */
+  const seen = (what, more) => { const x = load('seen') || { all: {} }; if (x.all[what]) return; x.all[what] = { at: new Date().toISOString(), ...more }; keep('seen', { all: x.all, send: true }); };
+  /** Отправляем только новое и только вместе с обычным обновлением: касание этого не ждёт. */
+  async function report() {
+    const x = load('seen'); if (!x || !x.send) return;
+    try { await ask('api', [{ op: 'set', path: 'sync/widgets', data: x.all }], 1, 5); const now = load('seen'); keep('seen', { all: now.all, send: Object.keys(now.all).length > Object.keys(x.all).length }); }
+    catch (e) { /* в другой раз */ }
   }
 
   /* ---------- Отдельный скрипт на каждый вид ---------- */
@@ -626,7 +646,7 @@ module.exports = async LIFE => {
         const code = f.readString(at(self)).replace(/^(\/\/ (Variables used by Scriptable|These must be at the very top|icon-color:|share-sheet-inputs:).*\n)+/, '');
         const free = file => { try { return !f.fileExists(file) || f.readString(file).includes('life-os-widget.js'); } catch (e) { return false; } };
         for (const [name, color, glyph] of Object.values(SCRIPTS)) if (name !== self && free(at(name))) f.writeString(at(name), `// Variables used by Scriptable.\n// These must be at the very top of the file. Do not edit.\n// icon-color: ${color}; icon-glyph: ${glyph};\n${code}`);
-        const now = { link: LIFE.link, told: !!again }; keep('scripts', now);
+        const now = { link: LIFE.link, told: !!again }; keep('scripts', now); seen('скрипты созданы', { где: place });
         return now;
       } catch (e) { /* iCloud выключен: скрипты лежат на телефоне */ }
     }
@@ -709,18 +729,22 @@ module.exports = async LIFE => {
   if (!server) throw new Error('Нет личной ссылки. Скопируйте код на сайте: «Настройки» → «Виджеты».');
   const tap = args.widgetAction && args.widgetAction.id, [fam, kind] = String(tap || '').split(':'), made = scripts(), own = kindOf(Script.name());
   if (config.runsInWidget || tap) {
-    if (tap) await act(tap);
+    const began = Date.now(), size = config.widgetFamily || fam || 'medium';
+    if (tap) { await act(tap); seen('касание: ' + tap.split(':').slice(0, 3).join(' '), { мс: Date.now() - began, ответ: of(kind).note || 'без ошибок' }); }
     // Вид задаёт имя скрипта, а если оно общее — слово в Parameter.
     const word = String(args.widgetParameter || '').trim(), name = kind || own || kindOf(word);
     if (!name && word) return Script.setWidget(notice(BLUE, 'Life OS', 'Не понял «' + word + '». Впишите: ' + Object.values(KINDS).map(x => x.param).join(', '), /^accessory/.test(config.widgetFamily || '')));
     // Сразу после касания показываем то, что уже есть на телефоне: сеть ответила бы только через пару секунд.
-    return Script.setWidget(await build(name || 'budget', config.widgetFamily || fam || 'medium', Date.now() - (state.at || 0) < 9e4 ? Infinity : 60000));
+    const calm_ = Date.now() - (state.at || 0) > 9e4; if (!tap) seen('виджет: ' + size + ' ' + (name || 'budget'), { скрипт: Script.name(), экран: screen.width + '×' + screen.height });
+    const [w] = await Promise.all([build(name || 'budget', size, calm_ ? 60000 : Infinity), calm_ && report()]);
+    return Script.setWidget(w);
   }
-  const q = args.queryParameters || {};
+  const q = args.queryParameters || {}, sent = report();
   try {
     if (made && !made.told && !q.do) { keep('scripts', { ...made, told: true }); await how(made); }
     await (q.do === 'add' ? add(q) : q.do === 'project' ? project(q.id) : q.do === 'projects' ? list() : q.do === 'new' ? create() : own === 'board' ? list() : own === 'entry' ? add({}) : menu());
   }
   catch (e) { await tell('Не получилось', e.message); }
+  await sent;
 };
 // конец
