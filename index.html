@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<!-- Только загрузчик: ни данных, ни самого сайта здесь нет. Связываться странице разрешено лишь с сервером владельца в Google и со шрифтами. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Life OS</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Life OS">
+<meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111923" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<style>
+:root{color-scheme:normal}body{margin:0;background:#f5f6fa}[data-theme=dark] body{background:#111923}
+.apploading{margin:0;padding:40vh 20px 0;text-align:center;font:17px system-ui,sans-serif;color:#233754}[data-theme=dark] .apploading{color:#e9eef7}
+.gate{box-sizing:border-box;max-width:420px;margin:0 auto;padding:18vh 20px 0;font:17px/1.45 system-ui,sans-serif;color:#233754}[data-theme=dark] .gate{color:#e9eef7}
+.gate h1{margin:0 0 8px;font-size:28px}.gate p{margin:0 0 16px}.gate .bad{color:#b42318;font-weight:600}[data-theme=dark] .gate .bad{color:#ffb4ac}
+.gate input,.gate button{box-sizing:border-box;width:100%;min-height:50px;border-radius:12px;font:inherit}
+.gate input{padding:0 14px;border:1px solid #c9d2e0;background:#fff;color:#233754}.gate button{margin-top:10px;border:0;background:#2563eb;color:#fff;font-weight:700}.gate button.quiet{background:none;color:#b42318;font-size:15px}[data-theme=dark] .gate button.quiet{color:#ffb4ac}
+.homebar{position:relative;z-index:160;display:flex;gap:10px;align-items:center;padding:calc(6px + env(safe-area-inset-top)) 4px 6px 16px;background:#2563eb;color:#fff;font:600 15px/1.35 system-ui,sans-serif}
+.homebar span{flex:1}.homebar button{flex:none;min-width:44px;min-height:44px;border:0;background:none;color:#fff;font:inherit}
+.appconfirm{max-width:min(420px,calc(100vw - 40px));padding:24px;border:1px solid #e3e7ef;border-radius:18px;background:#fff;color:#233754}
+.appconfirm::backdrop{background:#152c5066}.appconfirm div{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+[data-theme=dark] .appconfirm{background:#18263a;color:#e9eef7;border-color:#33445c}
+.trialnote{margin:0;padding:8px 14px;background:#fff2bf;color:#4a3b00;font:14px/1.35 sans-serif;text-align:center}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="load.js"></script>
+</body>
+</html>

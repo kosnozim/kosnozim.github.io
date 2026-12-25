@@ -1,0 +1,136 @@
+/* Загрузчик личного сайта. Сам сайт и данные лежат у владельца в Google и приходят по личному ключу; ключ хранится только
+   в этом браузере. Личная ссылка: …/#~<номер сервера>.<ключ>. То, что после «#», браузер никому не отправляет.
+   Код сайта и данные остаются на устройстве, поэтому он открывается сразу и без связи, а новая версия скачивается сама. */
+(async () => {
+  const LINK = 'life-link', COPY = 'finance-copy', BOOT = 'life-boot', root = document.getElementById('root');
+  const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  const write = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch { return false; } };
+  const make = (tag, props, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
+  const theme = read('life-theme');
+  const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  Object.assign(document.documentElement.dataset, { theme: dark ? 'dark' : 'light', home: '' });
+  for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = dark ? '#111923' : '#f5f6fa';
+
+  /* ---------- Личная ссылка ---------- */
+  const parse = text => { const m = String(text).match(/~([\w-]{20,})\.([\w-]{40,})/); return m && { id: m[1], key: m[2] }; };
+  let link = parse(location.hash), known = null;
+  try { known = JSON.parse(read(LINK)); } catch { /* испорчена — спросим заново */ }
+  const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  /** Просьба о личной ссылке: первое открытие, другой браузер или сменился ключ. */
+  const gate = problem => {
+    const input = make('input', { type: 'url', placeholder: 'Личная ссылка', autocomplete: 'off', ariaLabel: 'Личная ссылка' });
+    const note = make('p', { className: 'bad', textContent: problem || '', hidden: !problem });
+    const form = make('form', { className: 'gate', noValidate: true }, make('h1', { textContent: 'Life OS' }),
+      make('p', { textContent: app ? 'Вставьте личную ссылку: это полный адрес сайта в Safari, с длинным ключом после знака #.' : 'Вставьте личную ссылку. Её открывает синяя полоса на прежнем адресе сайта.' }), note, input, make('button', { type: 'submit', textContent: 'Открыть' }));
+    form.onsubmit = e => {
+      e.preventDefault();
+      const next = parse(input.value);
+      if (!next) { note.hidden = false; note.textContent = 'Это не личная ссылка. В ней после знака # длинный ключ.'; return; }
+      location.replace(location.pathname + '#~' + next.id + '.' + next.key);
+      location.reload();
+    };
+    root.replaceChildren(form);
+  };
+  /* Код сайта приходит с сервера, поэтому чужая ссылка открыла бы чужому коду всё, что лежит на устройстве. На другой сервер
+     переходим только с согласия человека и с чистого листа. Новый ключ своего сервера принимаем молча. */
+  if (link && known?.id && known.id !== link.id) {
+    const go = await new Promise(answer => root.replaceChildren(make('div', { className: 'gate' }, make('h1', { textContent: 'Другой сервер' }),
+      make('p', { textContent: 'Эта ссылка ведёт не на ваш сервер. Если вы не делали новое развертывание в Google, вернитесь к своему сайту.' }),
+      make('button', { type: 'button', textContent: 'Вернуться к своему сайту', onclick: () => answer(false) }),
+      make('button', { type: 'button', className: 'quiet', textContent: 'Перейти и стереть данные на этом устройстве', onclick: () => answer(true) }))));
+    if (go) { try { localStorage.clear(); await caches.delete('life-code'); } catch { /* память закрыта */ } }
+    else { link = known; history.replaceState(null, '', location.pathname); }
+    root.replaceChildren();
+  }
+  link ||= known;
+  if (!link?.id || !link.key) return gate();
+  write(LINK, JSON.stringify(link));
+  // В Safari на iPhone ключ остаётся в адресе: у иконки на экране «Домой» своя память, и ключ она узнаёт только из ссылки.
+  const tail = iphone && !app ? '~' + link.id + '.' + link.key : '';
+  if (!tail && location.hash.includes('~')) history.replaceState(null, '', location.pathname);
+
+  /* ---------- Сервер ---------- */
+  let refused = false;
+  async function call(name, body) {
+    let reply;
+    try {
+      const got = await fetch('https://script.google.com/macros/s/' + link.id + '/exec', {
+        method: 'POST', body: JSON.stringify({ key: link.key, name, body }), credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(100000),
+      });
+      reply = JSON.parse(await got.text());
+    } catch (e) { throw new Error(e instanceof SyntaxError ? 'Google ответил с ошибкой. Повторяем.' : 'Нет связи. Проверьте интернет и повторите.'); }
+    if (reply.code === 'key' && !refused) { refused = true; gate('Ключ больше не подходит. Откройте новую личную ссылку.'); }
+    if (reply.error) throw Object.assign(new Error(reply.error), { code: reply.code });
+    return reply.value;
+  }
+  // Прошлые запуски, которые не дошли до экрана. Два — берём код заново, больше — ещё и данные; неотправленные записи не трогаем.
+  const failed = +read(BOOT) || 0;
+  if (failed > 2) write(COPY, null);
+  // Версия данных, которая уже есть на устройстве: сервер не станет пересылать то же самое.
+  const have = +(read(COPY)?.slice(0, 60).match(/^\{"main":\{"version":(\d+)/) || [])[1] || undefined;
+  // Данные просим сразу, пока распаковывается сам сайт.
+  window.lifeFirst = call('api', [{ op: 'all', have }]);
+  window.lifeFirst.catch(() => {});
+
+  /* ---------- Код сайта: копия на устройстве ---------- */
+  const number = text => text?.match(/lifeBuild="(\w+)"/)?.[1];
+  const kept = async () => { try { return await (await (await caches.open('life-code')).match('code'))?.text(); } catch { return null; } };
+  const keep = async text => { try { await (await caches.open('life-code')).put('code', new Response(text)); return true; } catch { return false; } };
+  /** Тишину не ждём: через несколько секунд спрашиваем ещё раз и берём первый ответ. */
+  async function download() {
+    let got = null;
+    const ask = async wait => {
+      if (wait) await new Promise(r => setTimeout(r, wait));
+      if (got) return got;
+      const text = await call('page');
+      if (!number(text)) throw new Error('Сайт пришёл не полностью.');
+      return (got = text);
+    };
+    const text = await Promise.any((navigator.onLine ? [0, 6000, 15000] : [0]).map(ask)).catch(e => { throw e.errors[0]; });
+    await keep(text);
+    return text;
+  }
+  const unpack = async text => new Response(new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const say = (text, again) => root.replaceChildren(make('p', { className: 'apploading', textContent: text }), ...(again
+    ? [make('div', { className: 'gate', style: 'padding-top:16px' }, make('button', { type: 'button', textContent: 'Открыть ещё раз', onclick: again }))] : []));
+  const open = async text => {
+    const [, css, js, data] = text.match(/CSS="([^"]*)",JS="([^"]*)",DATA="([^"]*)"/), [style, script, starter] = await Promise.all([unpack(css), unpack(js), data && !have ? unpack(data) : '']);
+    return { text, style, script, starter: starter && JSON.parse(starter) };
+  };
+  try {
+    const old = await kept();
+    let site = old && failed < 2 ? await open(old).catch(() => null) : null; // не открылась — копия повреждена
+    if (!site) {
+      say('Открываем ваше пространство…');
+      site = await open(await download().catch(e => { if (old && e.code !== 'key') return old; throw e; }));
+    }
+    const { text, style, script, starter } = site;
+    write(BOOT, String(failed + 1));
+    if (starter) window.lifeStarter = starter;
+    window.lifeBuild = number(text);
+    window.lifeHome = {
+      call, have, tail, app, lasting: write('life-test', '1'),
+      /** Экран открылся: код рабочий. */
+      started() { write(BOOT, null); },
+      /** Новая версия сайта: скачать, чтобы следующий запуск был уже с ней. */
+      async update(build) { return number(await kept()) === build || number(await download()) === build; },
+    };
+    document.head.append(make('style', { textContent: style }));
+    document.head.append(make('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap', media: 'print', onload() { this.media = 'all'; } }));
+    document.body.append(make('script', { type: 'module', src: URL.createObjectURL(new Blob([script], { type: 'text/javascript' })), onerror: () => say('Сайт не запустился.', () => { write(BOOT, '2'); location.reload(); }) }));
+  } catch (e) {
+    if (!refused) say(e.message || 'Сайт не открылся.', () => location.reload());
+    return;
+  }
+
+  /* ---------- Как приложение ---------- */
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  navigator.storage?.persist?.().catch(() => {});
+  if (!iphone) document.head.append(make('link', { rel: 'manifest', href: 'app.webmanifest' }));
+  else if (!app && !read('life-hint')) {
+    const bar = make('div', { className: 'homebar' }, make('span', { textContent: 'Чтобы сайт стал приложением: «Поделиться» → «На экран „Домой“»' }),
+      make('button', { type: 'button', textContent: '×', ariaLabel: 'Скрыть', onclick: () => { bar.remove(); write('life-hint', '1'); } }));
+    document.body.prepend(bar);
+  }
+})();
