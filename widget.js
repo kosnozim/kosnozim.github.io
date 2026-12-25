@@ -3,6 +3,7 @@
    копию и сам берёт новую. Здесь только код: личную ссылку и номера таблиц загрузчик передаёт в LIFE.
    Вид задаёт имя скрипта («Проекты», «Накопления»…, их создаёт scripts) или слово в Parameter: бюджет, накопления, реклама, проекты, блог, расход. Проверка: node tools/widgettest.mjs */
 module.exports = async LIFE => {
+  const born = LIFE.began || Date.now(); // начало запуска: по нему отметки стоят в порядке касаний
   /* ---------- Даты: по Ташкенту, расчётный месяц с 5-го по 4-е ---------- */
   const DAY = 864e5, HOUR = 36e5, ZONE = 5 * HOUR;
   const today = () => new Date(Date.now() + ZONE).toISOString().slice(0, 10);
@@ -97,8 +98,11 @@ module.exports = async LIFE => {
     const last = values.reduce((n, r, i) => (i && String(r[who] ?? '').trim() ? i : n), 0), tab = (p && p.tab) ?? (await sheet('get_spreadsheet', {})).sheets.map(s => s.properties).find(s => s.title === TAB).sheetId;
     return { at, course, steps, tab, free: 4 + last, cols: { who, from, subs, kind, sum, due }, items: values.map((r, i) => (i && String(r[who] ?? '').trim() ? { row: 3 + i, who: title(r[who]), kind: String(r[kind] ?? '').trim(), sum: number(r[sum]), due: date(r[due]), done: steps.map(c => same(r[c]) === 'да') } : null)).filter(Boolean) };
   }
-  /** Отметки, которые уже видны в виджете, но до таблицы ещё не дошли: [{ id, step, on }]. */
-  const waiting = () => load('marks') || [];
+  /** Отметки, которые уже видны в виджете, но до таблицы ещё не дошли: [{ id, step, on }], по порядку касаний. Каждая — отдельный файл: переключатели щёлкают подряд,
+      и два запуска, которые дописывают один общий список, стёрли бы отметку друг друга. */
+  const MARK = 'life-os-mark-', shelf = files.libraryDirectory();
+  const waiting = () => [...(load('marks') || []), ...files.listContents(shelf).filter(n => n.startsWith(MARK)).sort().flatMap(file => { try { return [{ ...JSON.parse(files.readString(files.joinPath(shelf, file))), file }]; } catch (e) { return []; } })]; // marks — общий список до 25.12.2026
+  const forget = list => { for (const { file } of list) try { if (file) files.remove(files.joinPath(shelf, file)); else keep('marks', []); } catch (e) { /* уже убрана */ } };
   const marked = p => { for (const m of waiting()) { const x = find(p, m.id); if (x) x.done[m.step] = m.on; } return p; };
   async function projects(max) {
     let p = load('projects');
@@ -163,13 +167,13 @@ module.exports = async LIFE => {
     ads.reverse().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     return { months, ads, now: months.find(x => x.month === now) || { month: now, plus: 0, minus: 0, sum }, plus: total(months, x => x.plus), minus: total(months, x => x.minus) };
   }
-  /** Неоплаченные проекты: сначала просроченные, потом те, за которые ждём деньги. */
+  /** Неоплаченные проекты: сначала просроченные, потом те, за которые ждём деньги. all — вместе с только что оплаченным: он остаётся на месте, чтобы отметку можно было снять. */
   function board(p, day) {
-    const items = p.items.filter(x => !x.done[5]).map(x => ({ ...x, due: x.due, paid: x.done[4], late: !x.done[4] && !!x.due && x.due < day }));
+    const kept = awake ? find(p, of('board').shown) : null, items = p.items.filter(x => !x.done[5] || x === kept).map(x => ({ ...x, due: x.due, paid: x.done[4], late: !x.done[4] && !!x.due && x.due < day }));
     const rank = x => (x.late ? 0 : x.paid ? 1 : 2);
     items.sort((a, b) => rank(a) - rank(b) || (a.due || '9').localeCompare(b.due || '9') || a.row - b.row);
-    const sum = total(items, x => x.sum), due = total(items.filter(x => x.paid), x => x.sum);
-    return { items, sum, due, work: sum - due };
+    const wait = items.filter(x => !x.done[5]), sum = total(wait, x => x.sum), due = total(wait.filter(x => x.paid), x => x.sum);
+    return { items: wait, all: items, sum, due, work: sum - due };
   }
   /** Частые траты за 90 дней: категория, подкатегория и на кого она обычно. */
   function habits(d, day) {
@@ -225,7 +229,7 @@ module.exports = async LIFE => {
   }
 
   /** Значки прежних виджетов (Phosphor Icons, лицензия MIT): линии с круглыми концами на сетке 256. Остальные — из набора Apple. */
-  const ART = { again: [Array.from({ length: 41 }, (_, i) => { const a = (46.5 + i * 6.7125) / 180 * Math.PI; return [128 + 88 * Math.cos(a), 128 + 88 * Math.sin(a)]; }).flat(), [190.2, 65.8, 232, 104], [184, 104, 232, 104, 232, 56]], plus: [[40, 128, 216, 128], [128, 40, 128, 216]], right: [[96, 48, 176, 128, 96, 208]], left: [[160, 48, 80, 128, 160, 208]], check: [[40, 144, 96, 200, 224, 72]], erase: [[216, 48, 68, 48, 20, 128, 68, 208, 216, 208, 224, 200, 224, 56, 216, 48], [112, 104, 160, 152], [160, 104, 112, 152]] };
+  const ART = { again: [Array.from({ length: 41 }, (_, i) => { const a = (46.5 + i * 6.7125) / 180 * Math.PI; return [128 + 88 * Math.cos(a), 128 + 88 * Math.sin(a)]; }).flat(), [190.2, 65.8, 232, 104], [184, 104, 232, 104, 232, 56]], plus: [[40, 128, 216, 128], [128, 40, 128, 216]], right: [[96, 48, 176, 128, 96, 208]], left: [[160, 48, 80, 128, 160, 208]], down: [[48, 96, 128, 176, 208, 96]], check: [[40, 144, 96, 200, 224, 72]], erase: [[216, 48, 68, 48, 20, 128, 68, 208, 216, 208, 224, 200, 224, 56, 216, 48], [112, 104, 160, 152], [160, 104, 112, 152]] };
   function art(name, size, color, thick) {
     const c = new DrawContext(), u = size / 256, d = thick * u;
     Object.assign(c, { size: new Size(size, size), opaque: false, respectScreenScale: true });
@@ -240,7 +244,7 @@ module.exports = async LIFE => {
   const symbol = names => { for (const n of names.split(' ')) { const s = SFSymbol.named(n); if (s) return s.image; } };
   const icon = (to, name, size, color, thick = 16, dim = 1) => {
     const [day, night] = [color].flat().map(s => hex(s.slice(0, 7)));
-    let image; try { image = ART[name] ? art(name, Z(size), day, thick) : symbol(name); } catch (e) { logError(e); image = symbol({ again: 'arrow.clockwise', right: 'chevron.right', left: 'chevron.left', check: 'checkmark', erase: 'delete.left' }[name] || 'plus'); }
+    let image; try { image = ART[name] ? art(name, Z(size), day, thick) : symbol(name); } catch (e) { logError(e); image = symbol({ again: 'arrow.clockwise', right: 'chevron.right', left: 'chevron.left', down: 'chevron.down', check: 'checkmark', erase: 'delete.left' }[name] || 'plus'); }
     const i = to.addImage(image); i.imageSize = new Size(Z(size), Z(size)); i.tintColor = night ? Color.dynamic(day, night) : day; i.imageOpacity = alphaOf([color].flat()[0]) * dim;
   };
 
@@ -251,6 +255,12 @@ module.exports = async LIFE => {
     if (!to.backgroundColor) to.backgroundColor = tone(soil.map(c => c + '03')); // фон цвета виджета, глазу не виден: без него пустые места внутри кнопки касание пропускают
     to.setAction(label, { id: [shape, ...id].map(encodeURIComponent).join(':') });
     return to;
+  };
+  /** Переключатель iPhone двигается в тот же миг, не дожидаясь скрипта. Вид у него свой, подпись рисуем сами. Не вышло — слово «Да» или «Нет», тоже кнопкой. */
+  const flip = (to, on, color, label, ...id) => {
+    const s = cell(to, 72, 32); s.addSpacer();
+    if (typeof s.addToggle === 'function') for (const title of ['', ' ']) try { s.addToggle(title, on, { id: [shape, ...id].map(encodeURIComponent).join(':') }); return; } catch (e) { logError(e); seen('переключатель не вышел', { ошибка: e.message }); }
+    say(s, on ? 'Да' : 'Нет', 17, 'regular', color); press(s, label, ...id);
   };
   /** Кнопка-контур: значок и слово в тонкой рамке. */
   const quiet = (to, name, word, color) => { const b = line(to); Object.assign(b, { size: new Size(0, Z(32)), cornerRadius: Z(16), borderWidth: 1, borderColor: tone('#FFFFFF33') }); b.setPadding(0, Z(12.6), 0, Z(15.7)); icon(b, name, 19, color, 24); gap(b, 6.7); say(b, word, 17, 'semibold', color); return b; };
@@ -269,7 +279,7 @@ module.exports = async LIFE => {
   const asOf = x => { if (Date.now() - x.at < HOUR) return ''; const t = new Date(x.at + ZONE).toISOString(); return 'на ' + (t.slice(0, 10) === today() ? t.slice(11, 16) : shortDay(t.slice(0, 10))); };
 
   /* ---------- Что выбрано в виджетах: набранная сумма, открытый проект, месяц. Забывается через 10 минут ---------- */
-  const PAUSE = 6e5, UNDO = 9e5, all_ = load('state') || {}, state = Date.now() - (all_.at || 0) < PAUSE ? all_ : { entry: { last: all_.entry && all_.entry.last } };
+  const PAUSE = 6e5, UNDO = 9e5, all_ = load('state') || {}, awake = Date.now() - (all_.at || 0) < PAUSE, state = awake ? all_ : { entry: { last: all_.entry && all_.entry.last }, board: { shown: all_.board && all_.board.shown } };
   const of = kind => (state[kind] ||= {});
 
   /** Ответ на касание «Обновить» — минуту вместо подписи. Цифры чаще всего прежние, и без ответа кажется, что кнопка не работает (25.12.2026). */
@@ -448,7 +458,7 @@ module.exports = async LIFE => {
           return;
         }
         // Открытый проект: касание шага ставит или снимает отметку в таблице. Оплаченный остаётся открытым, чтобы отметку можно было снять.
-        const open = s.open && find(d, s.open), stuck = d.error && waiting().length ? 'Нет связи, отметка отправится позже' : '';
+        const open = !tall && s.open && find(d, s.open), stuck = d.error && waiting().length ? 'Нет связи, отметка отправится позже' : '';
         if (open) {
           const late = !open.done[4] && !!open.due && open.due < today(), tint = (on, i) => (on ? (i === 5 ? c.gold : c.lilac) : c.gray), meta = s.note || stuck || usd(open.sum) + (open.due ? (late ? ' · срок был ' : ' · срок ') + shortDay(open.due) : ' · без срока');
           const tick = (r, on, i, size) => cell(r, size, size, q => icon(q, on ? 'checkmark.circle.fill' : 'circle', size - 2.4, tint(on, i)));
@@ -471,11 +481,23 @@ module.exports = async LIFE => {
           return;
         }
         first(w, 'board', stuck || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), stuck ? c.bad : c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
-        if (!f.items.length) return calm('check', 'Всё оплачено', c.gray, plus);
+        if (!f.all.length || (!tall && !f.items.length)) return calm('check', 'Всё оплачено', c.gray, plus);
         gap(w, tall ? 8.05 : 3.4);
-        table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => {
-          touch(r, x); names(r, nameOf(x), NEXT[step(x)] + when(x), color(x)); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); gap(r, 9.7); icon(r, 'right', 19, c.gray);
-        }, 58.4);
+        const about = (r, x, side, space) => { names(r, nameOf(x), (x.done[5] ? 'Оплачено' : NEXT[step(x)]) + when(x), color(x), c.ink, space); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); gap(r, 9.7); icon(r, side, 19, c.gray); };
+        if (!tall || !canPress) return table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => { touch(r, x); about(r, x, 'right'); }, 58.4);
+        // Шаги прямо под проектом: не нужно открывать его и возвращаться. Раскрыт тот, что трогали последним, иначе самый срочный (владелец выбрал 25.12.2026).
+        const h = band(w, 32); say(h, s.note || many(f.items.length, ...MANY), 17, 'semibold', s.note ? c.bad : c.ink, 0.7); h.addSpacer();
+        const part = pages(h, 'board', f.all, 5, c.gray), n = part.length, shown = s.shown === 'нет' ? null : find({ items: part }, s.shown) || part[0]; if (f.all.length > n) gap(h, 4); plus(h);
+        const rh = !shown ? 58.4 : n > 4 ? 42 : n > 2 ? 46 : 50, sh = Math.min(46, (end - y - rh * n - 6) / 6);
+        for (const x of part) {
+          const on_ = x === shown, r = band(w, rh); press(r, nameOf(x), 'board', 'show', on_ ? 'нет' : idOf(x)); about(r, x, on_ ? 'down' : 'right', n > 3 ? 1.5 : undefined); if (!on_) continue; // строки списка заметно дальше друг от друга, чем две строки одного проекта
+          STEPS.forEach((name, i) => {
+            const on = x.done[i], q = band(w, sh), id = ['board', 'mark', i, on ? 0 : 1, idOf(x)];
+            press(left(q, W - 72, sh, t => { gap(t, 14); say(t, name, 16, 'regular', c.ink, 0.8); }), name, ...id); flip(q, on, on ? c.lilac : c.gray, name, ...id);
+          });
+          if (x !== part.at(-1)) gap(w, 6);
+        }
+        drop();
       },
       lock: f => KINDS.promo.lock(f),
     },
@@ -569,8 +591,7 @@ module.exports = async LIFE => {
   async function mark(id, step, on) {
     const x = find(await projects(Infinity), id);
     if (!x) throw new Error('Проект уже убран с листа');
-    const own = idOf(x);
-    if (x.done[step] !== on) keep('marks', [...waiting().filter(m => m.id !== own || m.step !== step), { id: own, step, on }]);
+    files.writeString(files.joinPath(shelf, MARK + (args.widgetAction ? born : Date.now()) + '-' + UUID.string() + '.json'), JSON.stringify({ id: idOf(x), step, on }));
     x.done[step] = on;
     return x;
   }
@@ -582,14 +603,13 @@ module.exports = async LIFE => {
     if (!waiting().length || !free(lock())) return null;
     const began = Date.now(); let p = null, count = 0; hold();
     try {
-      for (let list; (list = waiting()).length;) {
+      for (let n = 0; n < 9 && waiting().length; n++) {
         hold(); p = await pull(load('projects'), { still }); if (!still()) return null;
-        const cells = [];
-        for (const m of list) { const x = find(p, m.id); if (x && x.done[m.step] !== m.on) { x.done[m.step] = m.on; cells.push(put(p, x.row, p.steps[m.step], text_(m.on ? 'Да' : 'Нет'))); } }
+        const list = waiting(), cells = []; // вместе с теми, что нажали, пока читали лист; у каждого шага важно последнее касание
+        for (const m of new Map(list.map(m => [m.id + '|' + m.step, m])).values()) { const x = find(p, m.id); if (x && x.done[m.step] !== m.on) { x.done[m.step] = m.on; cells.push(put(p, x.row, p.steps[m.step], text_(m.on ? 'Да' : 'Нет'))); } }
         hold(); if (cells.length) await sheet('update_spreadsheet', { requests: cells }, UUID.string(), { still }); // даты публикации и оплаты лист ставит сам
         if (!still()) return null;
-        count += cells.length; p.at = Date.now(); keep('projects', p);
-        keep('marks', waiting().filter(m => !list.some(q => q.id === m.id && q.step === m.step && q.on === m.on))); // пока отправляли, могли нажать ещё
+        count += cells.length; p.at = Date.now(); keep('projects', p); forget(list);
       }
       lately({ что: 'отметки в таблице: ' + count, после: after, мс: Date.now() - began });
       return p;
@@ -610,7 +630,7 @@ module.exports = async LIFE => {
       },
       async undo(s) { const l = s.last; if (!l) return; if (await cancel(l.id)) Object.assign(s, { last: null, note: 'Запись отменена' }); else Object.assign(s, { last: null, note: 'Уже на сайте, удалите там' }); },
     },
-    board: { open(s, id) { s.open = id; }, close(s) { s.open = ''; }, async mark(s, what) { const [i, on] = what.split(':'); s.open = idOf(await mark(s.open, +i, on === '1')); } },
+    board: { open(s, id) { s.open = s.shown = id; }, close(s) { s.open = ''; }, show(s, id) { s.shown = id; }, async mark(s, what) { const [i, on, ...id] = what.split(':'), { isOn } = args.widgetAction, x = idOf(await mark(id.join(':') || s.open, +i, typeof isOn === 'boolean' ? isOn : on === '1')); s.shown = x; if (!id.length) s.open = x; } },
     blog: { month(s, m) { s.month = m; } },
   };
   /** Касание кнопки в виджете. Ошибку показывает сам виджет. */
@@ -802,7 +822,7 @@ module.exports = async LIFE => {
     Script.setWidget(w);
     if (!tap) { if (quick) redrawn(show, since); return quick; } // после касания загрузчик не должен качать новую версию: человек смотрит на экран
     const what = tap.split(':').slice(0, 3).join(' '), spent = acted - began;
-    lately({ что: what, вид: kind, ...(LIFE.began ? { запуск: began - since } : { загрузчик: 'старый, качает код' }), мс: spent, рисунок: Date.now() - acted, где: config.runsInApp ? 'приложение' : 'виджет' });
+    lately({ что: what, вид: kind, ...(LIFE.began ? { запуск: began - since } : { загрузчик: 'старый, качает код' }), мс: spent, ...(typeof args.widgetAction.isOn === 'boolean' ? { переключатель: args.widgetAction.isOn } : {}), рисунок: Date.now() - acted, где: config.runsInApp ? 'приложение' : 'виджет' });
     // Ответ готов: отпускаем iPhone перерисовать виджеты, всё остальное — следом. Не успеем отправить отметки — отправит следующее обновление.
     Script.complete();
     seen('касание: ' + what, { мс: spent, ответ: of(kind).note || 'без ошибок' });
