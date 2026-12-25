@@ -169,7 +169,7 @@ module.exports = async LIFE => {
   }
   /** Неоплаченные проекты: сначала просроченные, потом те, за которые ждём деньги. all — вместе с только что оплаченным: он остаётся на месте, чтобы отметку можно было снять. */
   function board(p, day) {
-    const kept = awake ? find(p, of('board').shown) : null, items = p.items.filter(x => !x.done[5] || x === kept).map(x => ({ ...x, due: x.due, paid: x.done[4], late: !x.done[4] && !!x.due && x.due < day }));
+    const kept = awake ? find(p, [of('board').shown].flat()[0]) : null, items = p.items.filter(x => !x.done[5] || x === kept).map(x => ({ ...x, due: x.due, paid: x.done[4], late: !x.done[4] && !!x.due && x.due < day }));
     const rank = x => (x.late ? 0 : x.paid ? 1 : 2);
     items.sort((a, b) => rank(a) - rank(b) || (a.due || '9').localeCompare(b.due || '9') || a.row - b.row);
     const wait = items.filter(x => !x.done[5]), sum = total(wait, x => x.sum), due = total(wait.filter(x => x.paid), x => x.sum);
@@ -229,7 +229,7 @@ module.exports = async LIFE => {
   }
 
   /** Значки прежних виджетов (Phosphor Icons, лицензия MIT): линии с круглыми концами на сетке 256. Остальные — из набора Apple. */
-  const ART = { again: [Array.from({ length: 41 }, (_, i) => { const a = (46.5 + i * 6.7125) / 180 * Math.PI; return [128 + 88 * Math.cos(a), 128 + 88 * Math.sin(a)]; }).flat(), [190.2, 65.8, 232, 104], [184, 104, 232, 104, 232, 56]], plus: [[40, 128, 216, 128], [128, 40, 128, 216]], right: [[96, 48, 176, 128, 96, 208]], left: [[160, 48, 80, 128, 160, 208]], down: [[48, 96, 128, 176, 208, 96]], check: [[40, 144, 96, 200, 224, 72]], erase: [[216, 48, 68, 48, 20, 128, 68, 208, 216, 208, 224, 200, 224, 56, 216, 48], [112, 104, 160, 152], [160, 104, 112, 152]] };
+  const ART = { again: [Array.from({ length: 41 }, (_, i) => { const a = (46.5 + i * 6.7125) / 180 * Math.PI; return [128 + 88 * Math.cos(a), 128 + 88 * Math.sin(a)]; }).flat(), [190.2, 65.8, 232, 104], [184, 104, 232, 104, 232, 56]], plus: [[40, 128, 216, 128], [128, 40, 128, 216]], right: [[96, 48, 176, 128, 96, 208]], left: [[160, 48, 80, 128, 160, 208]], check: [[40, 144, 96, 200, 224, 72]], erase: [[216, 48, 68, 48, 20, 128, 68, 208, 216, 208, 224, 200, 224, 56, 216, 48], [112, 104, 160, 152], [160, 104, 112, 152]] };
   function art(name, size, color, thick) {
     const c = new DrawContext(), u = size / 256, d = thick * u;
     Object.assign(c, { size: new Size(size, size), opaque: false, respectScreenScale: true });
@@ -244,7 +244,7 @@ module.exports = async LIFE => {
   const symbol = names => { for (const n of names.split(' ')) { const s = SFSymbol.named(n); if (s) return s.image; } };
   const icon = (to, name, size, color, thick = 16, dim = 1) => {
     const [day, night] = [color].flat().map(s => hex(s.slice(0, 7)));
-    let image; try { image = ART[name] ? art(name, Z(size), day, thick) : symbol(name); } catch (e) { logError(e); image = symbol({ again: 'arrow.clockwise', right: 'chevron.right', left: 'chevron.left', down: 'chevron.down', check: 'checkmark', erase: 'delete.left' }[name] || 'plus'); }
+    let image; try { image = ART[name] ? art(name, Z(size), day, thick) : symbol(name); } catch (e) { logError(e); image = symbol({ again: 'arrow.clockwise', right: 'chevron.right', left: 'chevron.left', check: 'checkmark', erase: 'delete.left' }[name] || 'plus'); }
     const i = to.addImage(image); i.imageSize = new Size(Z(size), Z(size)); i.tintColor = night ? Color.dynamic(day, night) : day; i.imageOpacity = alphaOf([color].flat()[0]) * dim;
   };
 
@@ -256,9 +256,10 @@ module.exports = async LIFE => {
     to.setAction(label, { id: [shape, ...id].map(encodeURIComponent).join(':') });
     return to;
   };
-  /** Переключатель iPhone двигается в тот же миг, не дожидаясь скрипта. Вид у него свой, подпись рисуем сами. Не вышло — слово «Да» или «Нет», тоже кнопкой. */
-  const flip = (to, on, color, label, ...id) => {
-    const s = cell(to, 72, 32); s.addSpacer();
+  /** Переключатель iPhone двигается в тот же миг, не дожидаясь скрипта. Вид у него свой: синяя капсула 52×39 точек с галочкой (снято со скриншота владельца), меньшая ячейка её обрезает.
+      Подпись рисуем сами. Не вышло — слово «Да» или «Нет», тоже кнопкой. */
+  const CHIP = [54 / k, 40 / k], flip = (to, on, color, label, ...id) => {
+    const s = cell(to, ...CHIP);
     if (typeof s.addToggle === 'function') for (const title of ['', ' ']) try { s.addToggle(title, on, { id: [shape, ...id].map(encodeURIComponent).join(':') }); return; } catch (e) { logError(e); seen('переключатель не вышел', { ошибка: e.message }); }
     say(s, on ? 'Да' : 'Нет', 17, 'regular', color); press(s, label, ...id);
   };
@@ -483,20 +484,23 @@ module.exports = async LIFE => {
         first(w, 'board', stuck || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), stuck ? c.bad : c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
         if (!f.all.length || (!tall && !f.items.length)) return calm('check', 'Всё оплачено', c.gray, plus);
         gap(w, tall ? 8.05 : 3.4);
-        const about = (r, x, side, space) => { names(r, nameOf(x), (x.done[5] ? 'Оплачено' : NEXT[step(x)]) + when(x), color(x), c.ink, space); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); gap(r, 9.7); icon(r, side, 19, c.gray); };
+        const about = (r, x, side, space) => { names(r, nameOf(x), (x.done[5] ? 'Оплачено' : NEXT[step(x)]) + when(x), color(x), c.ink, space); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); if (side) { gap(r, 9.7); icon(r, side, 19, c.gray); } };
         if (!tall || !canPress) return table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => { touch(r, x); about(r, x, 'right'); }, 58.4);
-        // Шаги прямо под проектом: не нужно открывать его и возвращаться. Раскрыт тот, что трогали последним, иначе самый срочный (владелец выбрал 25.12.2026).
+        // Шаги прямо под проектом: раскрывать нечего, ждать перерисовку не нужно. Раскрыто столько, сколько помещается: один или два проекта целиком, из трёх — два, дальше — один:
+        // сначала те, что трогали последними, потом самые срочные. Свёрнутый раскрывается касанием.
         const h = band(w, 32); say(h, s.note || many(f.items.length, ...MANY), 17, 'semibold', s.note ? c.bad : c.ink, 0.7); h.addSpacer();
-        const part = pages(h, 'board', f.all, 5, c.gray), n = part.length, shown = s.shown === 'нет' ? null : find({ items: part }, s.shown) || part[0]; if (f.all.length > n) gap(h, 4); plus(h);
-        const rh = !shown ? 58.4 : n > 4 ? 42 : n > 2 ? 46 : 50, sh = Math.min(46, (end - y - rh * n - 6) / 6);
-        for (const x of part) {
-          const on_ = x === shown, r = band(w, rh); press(r, nameOf(x), 'board', 'show', on_ ? 'нет' : idOf(x)); about(r, x, on_ ? 'down' : 'right', n > 3 ? 1.5 : undefined); if (!on_) continue; // строки списка заметно дальше друг от друга, чем две строки одного проекта
-          STEPS.forEach((name, i) => {
-            const on = x.done[i], q = band(w, sh), id = ['board', 'mark', i, on ? 0 : 1, idOf(x)];
-            press(left(q, W - 72, sh, t => { gap(t, 14); say(t, name, 16, 'regular', c.ink, 0.8); }), name, ...id); flip(q, on, on ? c.lilac : c.gray, name, ...id);
-          });
-          if (x !== part.at(-1)) gap(w, 6);
-        }
+        const part = pages(h, 'board', f.all, 5, c.gray), n = part.length, rh = n > 3 ? 42 : n > 2 ? 44 : 50, high = m => (end - y - n * rh - 8 * (n - 1)) / (3 * m); if (f.all.length > n) gap(h, 4); plus(h);
+        let most = Math.min(n, 3); while (most > 1 && high(most) < CHIP[1]) most--;
+        const open_ = [...new Set([...[s.shown].flat().map(id => find({ items: part }, id)).filter(Boolean), ...part])].slice(0, most), sh = Math.min(46, high(most));
+        part.forEach((x, j) => {
+          const on_ = open_.includes(x), r = band(w, rh); about(r, x, on_ ? '' : 'right', n > 3 ? 1.5 : undefined);
+          if (!on_) press(r, nameOf(x), 'board', 'show', idOf(x));
+          else for (const list of n > 1 ? [[0, 3], [1, 4], [2, 5]] : [[0], [1], [2], [3], [4], [5]]) {
+            const q = band(w, sh);
+            for (const i of list) { const on = x.done[i], id = ['board', 'mark', i, on ? 0 : 1, idOf(x)]; flip(q, on, on ? c.lilac : c.gray, STEPS[i], ...id); press(left(q, (n < 2 ? W : i < 3 ? 147 : W - 147) - CHIP[0], sh, t => { gap(t, 7); say(t, STEPS[i], n > 1 ? 13 : 16, 'regular', c.ink, 0.8).lineLimit = 2; }), STEPS[i], ...id); }
+          }
+          if (j < n - 1) gap(w, 8);
+        });
         drop();
       },
       lock: f => KINDS.promo.lock(f),
@@ -598,8 +602,9 @@ module.exports = async LIFE => {
   /** Отправить отметки. Строку каждый раз сверяем: после оплаты строки сдвигаются. Пишем точное «Да» или «Нет», поэтому повтор безвреден.
       Отправляет кто-то один, иначе опоздавшее «Да» легло бы поверх свежего «Нет»: замок держим 25 секунд, и кто его потерял, больше ничего не пишет.
       Возвращает свежий лист, если отправлял. */
+  const HOLD = 25000, me = UUID.string(); let writing = false; // writing — запись уже в пути
   async function flush(after) {
-    const HOLD = 25000, me = UUID.string(), lock = () => load('sending'), hold = () => keep('sending', { by: me, at: Date.now() }), free = l => !l || !l.by || Date.now() - l.at > HOLD, still = () => { const l = lock(); return !!l && l.by === me && !free(l); };
+    const lock = () => load('sending'), hold = () => keep('sending', { by: me, at: Date.now() }), free = l => !l || !l.by || Date.now() - l.at > HOLD, still = () => { const l = lock(); return !!l && l.by === me && !free(l); };
     if (!waiting().length || !free(lock())) return null;
     const began = Date.now(); let p = null, count = 0; hold();
     try {
@@ -607,14 +612,28 @@ module.exports = async LIFE => {
         hold(); p = await pull(load('projects'), { still }); if (!still()) return null;
         const list = waiting(), cells = []; // вместе с теми, что нажали, пока читали лист; у каждого шага важно последнее касание
         for (const m of new Map(list.map(m => [m.id + '|' + m.step, m])).values()) { const x = find(p, m.id); if (x && x.done[m.step] !== m.on) { x.done[m.step] = m.on; cells.push(put(p, x.row, p.steps[m.step], text_(m.on ? 'Да' : 'Нет'))); } }
-        hold(); if (cells.length) await sheet('update_spreadsheet', { requests: cells }, UUID.string(), { still }); // даты публикации и оплаты лист ставит сам
+        hold(); if (cells.length) { writing = true; await sheet('update_spreadsheet', { requests: cells }, UUID.string(), { still }); writing = false; } // даты публикации и оплаты лист ставит сам
         if (!still()) return null;
         count += cells.length; p.at = Date.now(); keep('projects', p); forget(list);
       }
       lately({ что: 'отметки в таблице: ' + count, после: after, мс: Date.now() - began });
       return p;
-    } catch (e) { lately({ что: 'отметки не ушли', после: after, мс: Date.now() - began, ошибка: e.message }); throw e; }
+    } catch (e) { if (e.code !== 'busy') lately({ что: 'отметки не ушли', после: after, мс: Date.now() - began, ошибка: e.message }); throw e; }
     finally { if (still()) keep('sending', null); }
+  }
+  /** Ответив на касание, iPhone обрывает скрипт, и до таблицы отметка не доходила до следующего обновления (25.12.2026: 25 минут). Поэтому отметки и замеры отправляет соседний виджет:
+      после касания iPhone перерисовывает их все по очереди, а того, что идёт за нажатым, человек не ждёт. Новое касание важнее: бросаем сразу, дошлёт следующий.
+      Если запись уже в пути, следующий начнёт через 10 секунд, чтобы она не легла поверх новой. */
+  async function courier() {
+    const tapped = (load('state') || {}).at, job = Promise.all([flush('касания').catch(() => {}), report(5000)]);
+    await new Promise(done => {
+      const t = Timer.schedule(200, true, () => {
+        if ((load('state') || {}).at === tapped) return;
+        t.invalidate(); if ((load('sending') || {}).by === me) keep('sending', writing ? { by: 'в пути', at: Date.now() - HOLD + 1e4 } : null);
+        done();
+      });
+      job.then(() => { t.invalidate(); done(); });
+    });
   }
   const DO = {
     entry: {
@@ -630,7 +649,7 @@ module.exports = async LIFE => {
       },
       async undo(s) { const l = s.last; if (!l) return; if (await cancel(l.id)) Object.assign(s, { last: null, note: 'Запись отменена' }); else Object.assign(s, { last: null, note: 'Уже на сайте, удалите там' }); },
     },
-    board: { open(s, id) { s.open = s.shown = id; }, close(s) { s.open = ''; }, show(s, id) { s.shown = id; }, async mark(s, what) { const [i, on, ...id] = what.split(':'), { isOn } = args.widgetAction, x = idOf(await mark(id.join(':') || s.open, +i, typeof isOn === 'boolean' ? isOn : on === '1')); s.shown = x; if (!id.length) s.open = x; } },
+    board: { open(s, id) { s.open = id; DO.board.show(s, id); }, close(s) { s.open = ''; }, show(s, id) { if (id !== 'нет') s.shown = [id, ...[s.shown].flat().filter(x => x && x !== id)].slice(0, 3); }, async mark(s, what) { const [i, on, ...id] = what.split(':'), { isOn } = args.widgetAction, x = idOf(await mark(id.join(':') || s.open, +i, typeof isOn === 'boolean' ? isOn : on === '1')); DO.board.show(s, x); if (!id.length) s.open = x; } },
     blog: { month(s, m) { s.month = m; } },
   };
   /** Касание кнопки в виджете. Ошибку показывает сам виджет. */
@@ -677,15 +696,17 @@ module.exports = async LIFE => {
   /** Какие виджеты и кнопки хоть раз сработали и сколько заняли последние касания: строка sync/widgets в «Базе», чтобы проверять без скриншотов. Ни сумм, ни ключей в ней нет. */
   const seen = (what, more) => { const x = load('seen') || { all: {} }; if (x.all[what]) return; x.all[what] = { at: new Date().toISOString(), ...more }; keep('seen', { ...x, send: true }); };
   function lately(entry) { const x = load('seen') || { all: {} }; x.all.последние = [...(x.all.последние || []), { at: new Date().toISOString(), ...entry }].slice(-14); keep('seen', { ...x, send: true }); }
-  /** Перерисовка после касания: через сколько iPhone её начал (показ), сколько она заняла (кадр) и сколько других виджетов он нарисовал раньше. */
+  /** Перерисовка после касания: через сколько iPhone её начал (показ), сколько она заняла (кадр) и сколько других виджетов он нарисовал раньше.
+      true — нажатый уже нарисован, а это сосед, который идёт за ним. */
   function redrawn(kind, began) {
-    const x = load('seen'), last = x && (x.all.последние || []).filter(e => e.вид).at(-1); if (!last || last.показ !== undefined) return;
+    const x = load('seen'), last = x && (x.all.последние || []).filter(e => e.вид).at(-1); if (!last) return false;
+    if (last.показ !== undefined) return last.вид !== kind;
     if (last.вид === kind) Object.assign(last, { показ: began - Date.parse(last.at), кадр: Date.now() - began }); else last.раньше = (last.раньше || 0) + 1;
-    keep('seen', { ...x, send: true });
+    keep('seen', { ...x, send: true }); return false;
   }
   /** Отправляем вместе с обычным обновлением или когда касание уже показано: человек этого не ждёт. */
-  async function report() {
-    const x = load('seen'); if (!x || !x.send || Date.now() - (x.sent || 0) < MINUTE) return;
+  async function report(gap = MINUTE) {
+    const x = load('seen'); if (!x || !x.send || Date.now() - (x.sent || 0) < gap) return;
     const was = JSON.stringify(x.all);
     try { await ask('api', [{ op: 'set', path: 'sync/widgets', data: x.all }], { tries: 1, wait: 5 }); const now = load('seen'); keep('seen', { all: now.all, sent: Date.now(), send: JSON.stringify(now.all) !== was }); }
     catch (e) { /* в другой раз */ }
@@ -820,14 +841,11 @@ module.exports = async LIFE => {
     if (!tap) seen('виджет: ' + size + ' ' + show, { скрипт: Script.name(), экран: screen.width + '×' + screen.height });
     const [w] = await Promise.all([build(show, size, due && own_ ? 0 : calm_ ? 60000 : Infinity), calm_ && report(), due && !own_ && flush('обновления').catch(() => {})]);
     Script.setWidget(w);
-    if (!tap) { if (quick) redrawn(show, since); return quick; } // после касания загрузчик не должен качать новую версию: человек смотрит на экран
+    if (!tap) { if (quick && redrawn(show, since)) await courier(); return quick; } // после касания загрузчик не должен качать новую версию: человек смотрит на экран
     const what = tap.split(':').slice(0, 3).join(' '), spent = acted - began;
     lately({ что: what, вид: kind, ...(LIFE.began ? { запуск: began - since } : { загрузчик: 'старый, качает код' }), мс: spent, ...(typeof args.widgetAction.isOn === 'boolean' ? { переключатель: args.widgetAction.isOn } : {}), рисунок: Date.now() - acted, где: config.runsInApp ? 'приложение' : 'виджет' });
-    // Ответ готов: отпускаем iPhone перерисовать виджеты, всё остальное — следом. Не успеем отправить отметки — отправит следующее обновление.
-    Script.complete();
     seen('касание: ' + what, { мс: spent, ответ: of(kind).note || 'без ошибок' });
-    await flush('касания').catch(() => {}); await report();
-    return;
+    return Script.complete(); // дальше iPhone перерисовывает виджеты, а отметки отправит сосед (courier): после ответа скрипт обрывается, сеть уже не ответит
   }
   const q = args.queryParameters || {}, sent = report();
   try {
