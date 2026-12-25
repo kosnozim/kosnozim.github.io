@@ -1,7 +1,7 @@
 /* Life OS: виджеты iPhone для приложения Scriptable. Работают без подписки Claude, цифры берут прямо из базы сайта.
    На телефон вставлен короткий загрузчик (его копируют на сайте: «Настройки» → «Виджеты»). Он скачивает этот файл, хранит
    копию и сам берёт новую. Здесь только код: личную ссылку и номера таблиц загрузчик передаёт в LIFE.
-   Вид выбирает параметр виджета: бюджет, накопления, реклама, проекты, блог, расход. Проверка: node tools/scriptable.mjs */
+   Вид выбирает параметр виджета: бюджет, накопления, реклама, проекты, блог, расход. Проверка: node tools/widgettest.mjs */
 module.exports = async LIFE => {
   /* ---------- Даты: по Ташкенту, расчётный месяц с 5-го по 4-е ---------- */
   const DAY = 864e5, HOUR = 36e5, ZONE = 5 * HOUR;
@@ -120,7 +120,7 @@ module.exports = async LIFE => {
     for (let m = first; m < month; m = shift(m, 1)) have += plan(m) - (spent.get(m) || 0);
     const used = spent.get(month) || 0, left = have - used, rest = serial(shift(month, 1) + '-05') - serial(day);
     return { month, all: have, spent: used, left, rest, today: days.get(day) || 0, perDay: Math.max(0, Math.floor(left / Math.max(1, rest))), over: left < 0,
-      share: left < 0 ? 1 : have > 0 ? Math.min(1, left / have) : 0, cats: [...cats].filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]) };
+      share: left < 0 ? 1 : have > 0 ? Math.min(1, left / have) : 0, week: Array.from({ length: 7 }, (_, i) => dayAt(serial(day) - 6 + i)).map(date => ({ date, sum: days.get(date) || 0 })), cats: [...cats].filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]) };
   }
   const RATE = 0.18; // ожидаемые проценты банка: вся сумма под 18% годовых, только для показа
   function savings(d, day) {
@@ -133,13 +133,14 @@ module.exports = async LIFE => {
       ops.push({ date: t.date, sum: n, name: t.type === 'transfer' ? 'Перевод' : same(t.cat) === 'блог' && t.sub ? t.cat + ', ' + t.sub : t.cat || 'Проценты с банка' });
     }
     const months = [], from = [d.data.savingsStart || d.data.start, ...by.keys()].sort()[0];
-    for (let m = from; m <= month; m = shift(m, 1)) months.push({ month: m, sum: by.get(m) || 0 });
+    for (let m = from, all = d.data.initialSavings; m <= month; m = shift(m, 1)) months.push({ month: m, sum: by.get(m) || 0, total: (all += by.get(m) || 0) });
     return { month, sum, change: by.get(month) || 0, usd: d.rate ? sum / d.rate : 0, rate: d.rate, interest: Math.max(0, sum) * RATE / 12, next: shift(day.slice(0, 7), 1), months, ops: ops.reverse().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)) };
   }
   /** Доходы и траты блога по месяцам: как строки листов «Реклама», «Мобилограф» и «Расходы блога» (blog-sheet.js). */
   function blog(d, day) {
-    const by = new Map(), now = period(day);
+    const by = new Map(), ads = [], now = period(day);
     for (const t of all(d)) {
+      if (t.type === 'income' && same(t.cat) === 'блог') ads.push({ date: t.date, sum: t.amount, name: title(t.advertiser || 'Без названия') + (t.sub ? ', ' + ({ reels: 'рилс', stories: 'история' }[same(t.sub)] || t.sub.toLowerCase()) : '') });
       if (t.activity !== 'blog' && !(t.account === 'savings' && ['блог', 'расходы с блога', 'мобилограф'].includes(same(t.cat)))) continue;
       const i = t.type === 'income' && t.cat !== 'Проценты с банка' ? 0 : t.type === 'expense' ? 1 : -1;
       if (i < 0) continue;
@@ -149,7 +150,8 @@ module.exports = async LIFE => {
     const months = [];
     let sum = 0;
     if (by.size) for (let m = [...by.keys()].sort()[0]; m <= [now, ...by.keys()].sort().at(-1); m = shift(m, 1)) { const [plus, minus] = by.get(m) || [0, 0]; months.push({ month: m, plus, minus, sum: (sum += plus - minus) }); }
-    return { months, now: months.find(x => x.month === now) || { month: now, plus: 0, minus: 0, sum }, plus: total(months, x => x.plus), minus: total(months, x => x.minus) };
+    ads.reverse().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    return { months, ads, now: months.find(x => x.month === now) || { month: now, plus: 0, minus: 0, sum }, plus: total(months, x => x.plus), minus: total(months, x => x.minus) };
   }
   /** Неоплаченные проекты: сначала просроченные, потом те, за которые ждём деньги. */
   function board(p, day) {
@@ -173,54 +175,78 @@ module.exports = async LIFE => {
     return list.map(x => ({ cat: x.cat, sub: x.sub, name: !x.sub ? x.cat : vague(x) ? x.cat + ' ' + x.sub.toLowerCase() : x.sub, person: Object.entries(x.who).filter(([p]) => p !== 'Не указано').sort((a, b) => b[1] - a[1]).map(([p]) => p)[0] || 'Муж' }));
   }
 
-  /* ---------- Рисование: цвет — один или [светлая, тёмная] ---------- */
-  const hex = s => new Color(s.slice(0, 7), s.length > 7 ? parseInt(s.slice(7), 16) / 255 : 1), tone = c => (Array.isArray(c) ? Color.dynamic(hex(c[0]), hex(c[1])) : hex(c));
-  const say = (to, s, size, weight, color, scale) => { const t = to.addText(String(s)); t.font = Font[weight + 'SystemFont'](size); t.textColor = tone(color); t.lineLimit = 1; if (scale) t.minimumScaleFactor = scale; return t; };
-  const line = (to, gap = 0) => { const s = to.addStack(); s.centerAlignContent(); s.spacing = gap; return s; };
-  const column = (to, gap = 0) => { const s = to.addStack(); s.layoutVertically(); s.spacing = gap; return s; };
-  const middle = (to, draw) => { const s = line(to); s.addSpacer(); draw(s); s.addSpacer(); };
-  /** Ячейка точного размера, содержимое по центру. Без распорок: каждая забрала бы у текста 8 точек. */
-  const cell = (to, w, h, draw) => { const s = line(to); s.size = new Size(w, h); draw(s); return s; };
-  const icon = (to, name, size, color) => { const i = to.addImage(SFSymbol.named(name).image); i.imageSize = new Size(size, size); i.tintColor = tone(color); };
-  /** Кнопка прямо в виджете: Scriptable 1.8, iOS 17. id — «размер:вид:действие:что». */
-  const canPress = typeof new ListWidget().addStack().setAction === 'function';
-  let shape = 'medium'; // размер виджета, который сейчас рисуем
-  const press = (to, label, ...id) => { if (canPress) to.setAction(label, { id: [shape, ...id].map(encodeURIComponent).join(':') }); return to; };
-  /** Полоса на всю ширину: доли подряд, [[доля, цвет], …]. Ширину виджета знать не нужно. */
+  /* ---------- Рисование: вид прежних виджетов Claude, владелец просил его сохранить (25.12.2026) ---------- */
+  /** Все размеры — точки прежнего рисунка, где малый виджет 162×162: k растягивает рисунок под экран. Шрифты и места сняты со скриншотов владельца.
+      Размер виджета Scriptable не сообщает, поэтому таблица по ширине экрана: малый, ширина среднего, высота большого. Самый высокий = два больших минус малый. Для незнакомого экрана — доли с запасом. */
+  const screen = Device.screenSize(), [side, long] = [screen.width || 420, screen.height || 912].sort((a, b) => a - b);
+  const SIZE = { 375: [155, 329, 345], 390: [158, 338, 354], 393: [158, 338, 354], 402: [162, 342, 358], 414: [169, 360, 379], 420: [172, 366, 381.6], 428: [170, 364, 382], 430: [170, 364, 382], 440: [170, 364, 382] };
+  const known = long > side * 2 && SIZE[side], [tiny, wide, big, high] = known ? [...known, 2 * known[2] - known[0]] : [0.386, 0.827, 0.864, 1.33].map(n => side * n), k = tiny / 162, Z = n => n * k;
+  /** Что рисуем сейчас: размер, сам виджет, ширина между полями, низ содержимого и сколько высоты уже занято. */
+  let shape = 'medium', page, W = 0, end = 0, y = 0;
+  const begin = (w, fam) => { shape = fam; page = w; y = 0; W = (fam === 'small' ? tiny : wide) / k - 40; end = { small: tiny, medium: tiny, large: big, tall: high }[fam] / k - 20; w.setPadding(0, Z(20), Z(20), Z(20)); };
+  const took = (to, h) => { if (to === page) y += h; };
+
+  /* Цвет — один или [светлая, тёмная] */
+  const alphaOf = s => (s.length > 7 ? parseInt(s.slice(7), 16) / 255 : 1);
+  const hex = s => new Color(s.slice(0, 7), alphaOf(s)), tone = c => (Array.isArray(c) ? Color.dynamic(hex(c[0]), hex(c[1])) : hex(c));
+  const say = (to, s, size, weight, color, scale) => { const t = to.addText(String(s)); t.font = Font[weight + 'SystemFont'](Z(size)); t.textColor = tone(color); t.lineLimit = 1; if (scale) t.minimumScaleFactor = scale; return t; };
+  const line = (to, space = 0) => { const s = to.addStack(); s.centerAlignContent(); s.spacing = Z(space); return s; };
+  const column = to => { const s = to.addStack(); s.layoutVertically(); return s; };
+  const gap = (to, n) => { if (n > 0.01) { to.addSpacer(Z(n)); took(to, n); } };
+  /** Вниз, чтобы до нижнего поля осталось h. */
+  const drop = (h = 0) => gap(page, end - y - h);
+  /** Строка точной высоты: надпись стоит посередине, место соседей от шрифта не зависит. */
+  const band = (to, h, space) => { const s = line(to, space); s.size = new Size(0, Z(h)); took(to, h); return s; };
+  const text = (to, h, s, size, weight, color, scale = 0.7) => { const b = band(to, h); say(b, s, size, weight, color, scale); return b; };
+  /** Ячейка точного размера, содержимое по центру. Распорка внутри забирает у надписи не меньше 8 точек. */
+  const cell = (to, w, h, draw) => { const s = line(to); s.size = new Size(Z(w), Z(h)); if (draw) draw(s); return s; };
+  const left = (to, w, h, draw) => cell(to, w, h, s => { draw(s); s.addSpacer(); }), right = (to, w, h, draw) => cell(to, w, h, s => { s.addSpacer(); draw(s); });
+  const blank = (to, w, h) => { if (h > 0.01) cell(to, w, h, s => s.addSpacer()); };
+  const block = (to, w, h, color, r = 3) => { const s = cell(to, w, h, q => q.addSpacer()); Object.assign(s, { cornerRadius: Z(Math.min(r, h / 2)), backgroundColor: tone(color) }); };
+  /** Полоса на всю ширину: доли подряд, [[доля, цвет], …]. */
   function bar(to, h, parts) {
-    const s = to.addStack(), g = new LinearGradient(), colors = [], places = [];
+    const s = band(to, h), g = new LinearGradient(), colors = [], places = [];
     let from = 0;
     for (const [share, color] of parts.filter(x => x[0] > 0.0001)) { const till = Math.min(1, from + share); colors.push(tone(color), tone(color)); places.push(from, till); from = till; }
     places[places.length - 1] = 1;
     Object.assign(g, { colors, locations: places, startPoint: new Point(0, 0.5), endPoint: new Point(1, 0.5) });
-    Object.assign(s, { size: new Size(0, h), cornerRadius: h / 2, backgroundGradient: g });
+    Object.assign(s, { cornerRadius: Z(h / 2), backgroundGradient: g });
     s.addSpacer();
   }
-  const block = (to, w, h, color, r = 3) => { const s = to.addStack(); Object.assign(s, { size: new Size(w, h), cornerRadius: Math.min(r, h / 2), backgroundColor: tone(color) }); s.addSpacer(); };
-  const blank = (to, w, h) => { const s = to.addStack(); s.size = new Size(w, h); s.addSpacer(); };
-  /** Плитка или кнопка во всю долю строки, подпись по центру. */
-  const tile = (to, h, ground, label, size, color, { r = 10, two = false, weight = 'semibold' } = {}) => {
-    const b = line(to); Object.assign(b, { size: new Size(0, h), cornerRadius: r, backgroundColor: tone(ground) });
-    b.addSpacer(); if (typeof label === 'function') label(b); else { const t = say(b, label, size, weight, color, 0.7); if (two) { t.lineLimit = 2; t.centerAlignText(); } } b.addSpacer();
-    return b;
-  };
-  const pill = (to, label, ground, color, h = 32) => { const b = line(to); Object.assign(b, { size: new Size(0, h), cornerRadius: h / 2, backgroundColor: tone(ground) }); b.setPadding(0, 12, 0, 12); say(b, label, 14, 'semibold', color); return b; };
-  /** Список: много строк — на всю высоту, мало — прижат к низу, чтобы они не разъезжались. */
-  function rows(to, list, most, gap, draw) {
-    const full = list.length > most - 1;
-    list.slice(0, most).forEach((x, i) => { if (full) to.addSpacer(); else if (i || gap < 20) to.addSpacer(gap); draw(x); });
+
+  /** Значки прежних виджетов (Phosphor Icons, лицензия MIT): линии с круглыми концами на сетке 256. Остальные — из набора Apple. */
+  const ART = { again: [Array.from({ length: 41 }, (_, i) => { const a = (46.5 + i * 6.7125) / 180 * Math.PI; return [128 + 88 * Math.cos(a), 128 + 88 * Math.sin(a)]; }).flat(), [190.2, 65.8, 232, 104], [184, 104, 232, 104, 232, 56]], plus: [[40, 128, 216, 128], [128, 40, 128, 216]], right: [[96, 48, 176, 128, 96, 208]], left: [[160, 48, 80, 128, 160, 208]], check: [[40, 144, 96, 200, 224, 72]], erase: [[216, 48, 68, 48, 20, 128, 68, 208, 216, 208, 224, 200, 224, 56, 216, 48], [112, 104, 160, 152], [160, 104, 112, 152]] };
+  function art(name, size, color, thick) {
+    const c = new DrawContext(), u = size / 256, d = thick * u;
+    Object.assign(c, { size: new Size(size, size), opaque: false, respectScreenScale: true });
+    c.setStrokeColor(color); c.setFillColor(color); c.setLineWidth(d);
+    for (const list of ART[name]) {
+      const p = new Path(), dots = list.flatMap((x, i) => (i % 2 ? [] : [new Point(x * u, list[i + 1] * u)]));
+      p.move(dots[0]); dots.slice(1).forEach(x => p.addLine(x)); c.addPath(p); c.strokePath();
+      for (const x of dots) c.fillEllipse(new Rect(x.x - d / 2, x.y - d / 2, d, d));
+    }
+    return c.getImage();
   }
+  const symbol = names => { for (const n of names.split(' ')) { const s = SFSymbol.named(n); if (s) return s.image; } };
+  const icon = (to, name, size, color, thick = 16, dim = 1) => {
+    const [day, night] = [color].flat().map(s => hex(s.slice(0, 7)));
+    let image; try { image = ART[name] ? art(name, Z(size), day, thick) : symbol(name); } catch (e) { logError(e); image = symbol({ again: 'arrow.clockwise', right: 'chevron.right', left: 'chevron.left', check: 'checkmark', erase: 'delete.left' }[name] || 'plus'); }
+    const i = to.addImage(image); i.imageSize = new Size(Z(size), Z(size)); i.tintColor = night ? Color.dynamic(day, night) : day; i.imageOpacity = alphaOf([color].flat()[0]) * dim;
+  };
+
+  /** Кнопка прямо в виджете: Scriptable 1.8, iOS 17. id — «размер:вид:действие:что». */
+  const canPress = typeof new ListWidget().addStack().setAction === 'function';
+  const press = (to, label, ...id) => { if (canPress) to.setAction(label, { id: [shape, ...id].map(encodeURIComponent).join(':') }); return to; };
+  /** Кнопка-контур: значок и слово в тонкой рамке. */
+  const quiet = (to, name, word, color) => { const b = line(to); Object.assign(b, { size: new Size(0, Z(32)), cornerRadius: Z(16), borderWidth: 1, borderColor: tone('#FFFFFF33') }); b.setPadding(0, Z(12.6), 0, Z(15.7)); icon(b, name, 19, color, 24); gap(b, 6.7); say(b, word, 17, 'semibold', color); return b; };
+  /** Плитка точного размера, подпись по центру. */
+  const tile = (to, w, h, ground, label, size, color, { r = 10, two = false } = {}) => cell(to, w, h, b => { Object.assign(b, { cornerRadius: Z(r), backgroundColor: tone(ground) }); if (typeof label === 'function') return label(b); const t = say(b, label, size, 'semibold', color, 0.7); if (two) { t.lineLimit = 2; t.centerAlignText(); } });
 
   const BLUE = { ground: ['#1B3A6B', '#14294D'], ink: '#FFFFFF', gray: '#FFFFFFC4', fill: '#8AB8FF', well: '#FFFFFF2E', bad: '#FF9A8F' };
   const GREEN = { ground: ['#0F5132', '#0B3A25'], ink: '#FFFFFF', gray: '#FFFFFFC4', up: '#7FE3A8', down: '#FFA69C', well: '#FFFFFF2E' };
   const VIOLET = { ground: ['#43297A', '#321E5E'], ink: '#FFFFFF', gray: '#FFFFFFC9', gold: '#FFD166', lilac: '#BFA6FF', bad: '#FFA69C', well: '#FFFFFF2E' };
   const WHITE = { ground: ['#FFFFFF', '#16202E'], ink: ['#14294D', '#EFEFEF'], gray: ['#5B6B85', '#B4BECC'], up: ['#14804A', '#6FD3A0'], down: ['#C93B45', '#FF9A8F'], now: ['#E3ECFF', '#2A3D66'], line: ['#14294D26', '#EFEFEF33'], blue: ['#2563EB', '#8AB8FF'], tile: ['#E3ECFF', '#26375C'], key: ['#EEF1F6', '#26313F'] };
   const plain = { ink: '#FFFFFF', gray: '#FFFFFF99' }; // экран блокировки красит сам
-  /** Место внутри полей. Точный размер виджета Scriptable не сообщает: берём наименьший для такого экрана, остаток разойдётся в промежутки. */
-  const screen = Device.screenSize(), side = Math.min(screen.width, screen.height), ROOM = { small: [0.386, 0.386], medium: [0.827, 0.386], large: [0.827, 0.864] };
-  const REAL = { 420: { small: [171, 171], medium: [365, 171], large: [365, 380] } }; // iPhone владельца: средний замерен по скриншоту 25.12.2026, большой с запасом
-  const room = fam => ((REAL[side] || {})[fam] || (ROOM[fam] || ROOM.medium).map(k => Math.floor(side * k))).map(n => n - 32);
-  const columnWidth = (space, n) => Math.floor((space - 8 * (n - 1)) / n); // между столбиками распорки, каждая не меньше 8
 
   const site = (part = '') => LIFE.link.replace(/#[^~]*/, '#' + part);
   const run = q => { const u = URLScheme.forRunningScript(); return u + (u.includes('?') ? '&' : '?') + Object.entries(q).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'); };
@@ -230,147 +256,207 @@ module.exports = async LIFE => {
   /* ---------- Что выбрано в виджетах: набранная сумма, открытый проект, месяц. Забывается через 10 минут ---------- */
   const PAUSE = 6e5, UNDO = 9e5, all_ = load('state') || {}, state = Date.now() - (all_.at || 0) < PAUSE ? all_ : { entry: { last: all_.entry && all_.entry.last } };
   const of = kind => (state[kind] ||= {});
-  /** Первая строка: подпись и «Обновить». */
-  const top = (w, kind, label, size, color, scale) => { const s = line(w); say(s, label, size, 'regular', color, scale); s.addSpacer(); if (canPress) { const b = line(s); b.size = new Size(28, 22); b.addSpacer(); icon(b, 'arrow.clockwise', 15, color); press(b, 'Обновить', kind, 'refresh'); } };
-  /** Листание длинного списка: номер страницы справа от заголовка. Возвращает строки страницы. */
-  const pages = (s, kind, list, size, color) => {
-    const n = canPress ? Math.ceil(list.length / size) : 1; if (n < 2) return list.slice(0, size);
-    const page = (of(kind).page || 0) % n, b = line(s, 3); b.size = new Size(50, 22); b.addSpacer(); say(b, page + 1 + '/' + n, 13, 'regular', color); icon(b, 'chevron.right', 11, color); press(b, 'Дальше', kind, 'page');
-    return list.slice(page * size, page * size + size);
+
+  /* ---------- Общие части ---------- */
+  const TOP = 40.7; // верхнее поле и первая строка
+  /** Первая строка: подпись и «Обновить» в углу. Кнопка занимает и верхнее поле: попасть легче. */
+  const first = (to, kind, label, color, size = 17, room = 9) => {
+    const s = band(to, TOP); s.bottomAlignContent(); say(s, label, size, 'regular', color, 0.7); s.addSpacer();
+    if (!kind || !canPress) return blank(s, 1, TOP);
+    const b = column(s); b.size = new Size(Z(19 + room), Z(TOP)); b.addSpacer(); const r = line(b); gap(r, room); icon(r, 'again', 19, color); gap(b, 0.9); press(b, 'Обновить', kind, 'refresh');
   };
+  /** Две строки: название и что дальше. */
+  const names = (to, a, b, color, ink = '#FFFFFF', space = 4.3) => { const v = column(to); text(v, 17.9, a, 15, 'semibold', ink); gap(v, space); text(v, 17.9, b, 15, 'regular', color); };
+  const hero = (to, s, color, size = 35.3, before = 2.1) => { gap(to, before); text(to, size * 1.193, s, size, 'bold', color, 0.6); };
+  /** Листание длинного списка: стрелки справа в заголовке, как раньше. Возвращает строки страницы. */
+  const pages = (s, kind, list, size, color, w = 32) => {
+    const n = canPress ? Math.ceil(list.length / size) : 1; if (n < 2) return list.slice(0, size);
+    const at = Math.min(of(kind).page || 0, n - 1);
+    for (const [name, label, to] of [['left', 'Назад по списку', at - 1], ['right', 'Дальше', at + 1]]) { const can = to >= 0 && to < n, b = cell(s, w, 32, q => icon(q, name, 19, color, 16, can ? 1 : 0.4)); if (can) press(b, label, kind, 'page', to); }
+    return list.slice(at * size, at * size + size);
+  };
+  /** Заголовок высотой 32 со стрелками и n строк до нижнего поля. */
+  const table = (kind, n, list, c, head, draw, most = 99) => {
+    const h = band(page, 32); head(h); const part = pages(h, kind, list, n, c.gray), rh = Math.min(most, (end - y) / n);
+    for (const x of part) draw(band(page, rh), x);
+    drop();
+  };
+  /** Пусто: значок и слово посередине свободного места, ниже можно поставить кнопку. */
+  const calm = (name, word, color, more) => {
+    const row = (h, draw) => { const b = band(page, h); b.addSpacer(); draw(b); b.addSpacer(); };
+    gap(page, (end - y - 56.3 - (more ? 38 : 0)) / 2); row(30, b => icon(b, name, 30, color)); gap(page, 6); row(20.3, b => say(b, word, shape === 'small' ? 14 : 17, 'regular', color, 0.8));
+    if (more) { gap(page, 6); row(32, more); }
+    drop();
+  };
+  /** Прирост накоплений по месяцам: вверх прибавилось, вниз убавилось. */
+  function steps(to, list, now, h, words) {
+    const c = GREEN, most = Math.max(0, ...list.map(x => x.sum)), least = Math.max(0, ...list.map(x => -x.sum)), text = words ? 17 : 0, foot = words ? 24 : 18, z = (h - foot - (most ? text : 0) - (least ? text : 0)) / Math.max(1, most + least);
+    const up = most * z + (most ? text : 0), low = h - foot - up, col = W / list.length, g = band(to, h);
+    for (const x of list) {
+      const v = column(g), n = Math.max(3, Math.abs(x.sum) * z), color = x.sum < 0 ? c.down : c.up, stick = () => cell(v, col, n, q => block(q, Math.min(30, col * 0.72), n, color)), word = () => words && cell(v, col, text, q => say(q, signed(Math.round(x.sum / 1e6), n => (n < 0 ? '−' : '') + Math.abs(n)), 13, 'semibold', color, 0.7));
+      if (x.sum < 0) { blank(v, col, up); stick(); word(); blank(v, col, low - n - text); } else { blank(v, col, up - n - text); word(); stick(); blank(v, col, low); }
+      blank(v, col, foot - 15.5); cell(v, col, 15.5, q => say(q, at(MON, x.month), 13, x.month === now ? 'semibold' : 'regular', x.month === now ? c.ink : c.gray));
+    }
+  }
+  /** Месяцы блога: вверх заработано, вниз снято. words — суммы и названия, below — названия снизу; месяц можно нажать. */
+  function columns(to, list, on, w, h, { words = true, below = false } = {}) {
+    const c = WHITE, col = w / list.length, text = words ? 17 : 0, head = words ? (below ? 23 : 20) : 0, best = Math.max(1, ...list.map(x => x.plus)), least = Math.max(0, ...list.map(x => x.minus)), z = (h - head - text * 2 - 5) / (best + least);
+    const up = best * z + text, low = Math.max(3, h - head - 1 - up - (words ? text + 2 : 0)), thick = Math.min(26, col * 0.62), g = band(to, h);
+    for (const x of list) {
+      const v = column(g), now = words && x.month === on, a = x.plus ? Math.max(3, x.plus * z) : 0, b = x.minus ? Math.min(low, Math.max(3, x.minus * z)) : 0;
+      v.size = new Size(Z(col), Z(h)); if (now) Object.assign(v, { backgroundColor: tone(c.now), cornerRadius: Z(10) });
+      if (words) press(v, at(NAME, x.month), 'blog', 'month', x.month);
+      const word = (s, color) => cell(v, col, text, q => say(q, s, 13, 'semibold', color, 0.7)), name = h => cell(v, col, h, q => say(q, at(MON, x.month), 13, now ? 'semibold' : 'regular', now ? c.ink : c.gray));
+      if (words && !below) name(head);
+      blank(v, col, up - a - (a ? text : 0)); if (words && a) word(signed(x.plus, mln), c.up); if (a) cell(v, col, a, q => block(q, thick, a, c.up));
+      block(v, col, 1, c.line, 0);
+      if (b) cell(v, col, b, q => block(q, thick, b, c.down)); blank(v, col, low - b);
+      if (words) { if (b) word(mln(-x.minus), c.down); else blank(v, col, text); }
+      if (below) { blank(v, col, head - 17.5); name(15.5); blank(v, col, 2); }
+    }
+  }
 
   /* ---------- Виджеты ---------- */
   const PEOPLE = ['Муж', 'Жена', 'Дочь', 'Общее'], KEYS = { medium: ['1', '2', '3', '4', '5', 'del', '6', '7', '8', '9', '0', '000'], large: ['1', '2', '3', 'del', '4', '5', '6', '000', '7', '8', '9', '0'] };
+  const WEEK = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], STAGES = ['Сценарий', 'Съёмка', 'Согласование', 'Публикация', 'Ждёт оплаты'], MANY = ['проект', 'проекта', 'проектов'];
   const nameOf = x => x.who + (x.kind ? ', ' + x.kind.toLowerCase() : ''), idOf = x => [x.row, x.who, x.sum].join('|');
   const find = (p, id) => { const [row, who, sum] = String(id || '').split('|'), like = p.items.filter(x => x.who === who && x.sum === +sum); return like.find(x => x.row === +row) || (like.length === 1 ? like[0] : null); }; // строку могли сдвинуть
+  /** Кто должен оплатить: крупные суммы первыми, что не влезло — «+2». */
+  const payers = (f, room, sums) => {
+    const by = new Map(), shown = []; for (const x of f.items) if (x.paid) by.set(x.who, (by.get(x.who) || 0) + x.sum);
+    const all = [...by].sort((a, b) => b[1] - a[1]).map(([who, sum]) => who + (sums ? ' ' + usd(sum) : ''));
+    for (const one of all) { const rest = all.length - shown.length - 1; if (shown.length && [...shown, one].join(', ').length + (rest ? 3 : 0) > room) break; shown.push(one); }
+    return shown.join(', ') + (all.length > shown.length ? ' +' + (all.length - shown.length) : '');
+  };
   const KINDS = {
     budget: {
       param: 'бюджет', look: BLUE, link: () => site(), read: base, title: 'Остаток бюджета', facts: budget,
       draw(w, fam, f, d) {
-        const c = BLUE, small = fam === 'small', word = f.over ? 'Перерасход' : 'Осталось', color = f.over ? c.bad : c.ink;
-        const pace = f.over ? 'Бюджет закончился' : short(f.perDay) + ' в день', old = asOf(d);
-        if (small) {
-          top(w, 'budget', word, 15, c.gray, 0.8); say(w, short(f.left), 30, 'bold', color, 0.7); say(w, old ? 'Данные ' + old : 'из ' + short(f.all), 13, 'regular', c.gray, 0.8);
-          w.addSpacer(); bar(w, 14, [[f.share, f.over ? c.bad : c.fill], [1 - f.share, c.well]]); w.addSpacer(6); say(w, pace, 13, 'regular', c.gray, 0.8);
+        const c = BLUE, old = asOf(d), word = f.over ? 'Перерасход' : 'Осталось', color = f.over ? c.bad : c.ink, pace = f.over ? 'Бюджет закончился' : short(f.perDay) + ' в день';
+        const strip = h => bar(w, h, [[f.share, f.over ? c.bad : c.fill], [1 - f.share, c.well]]);
+        if (fam === 'small') {
+          first(w, '', word, c.gray); hero(w, short(f.left), color, 30); gap(w, 1.5); text(w, 17.9, old ? 'Данные ' + old : 'из ' + short(f.all), 15, 'regular', c.gray);
+          drop(37.9); strip(14); gap(w, 6); text(w, 17.9, pace, 15, 'regular', c.gray);
           return;
         }
-        top(w, 'budget', word + ' из ' + short(f.all) + (old ? ' · ' + old : ''), 15, c.gray, 0.7); say(w, money(f.left) + ' сум', 34, 'bold', color, 0.6);
-        w.addSpacer(fam === 'medium' ? null : 10); bar(w, 18, [[f.share, f.over ? c.bad : c.fill], [1 - f.share, c.well]]); w.addSpacer(8);
-        const s = line(w); say(s, pace, 15, 'semibold', c.ink); s.addSpacer(); say(s, many(f.rest, 'день', 'дня', 'дней') + ' до 5-го', 15, 'regular', c.gray);
+        first(w, 'budget', word + ' из ' + short(f.all) + (old ? ' · ' + old : ''), c.gray); hero(w, money(f.left) + ' сум', color); gap(w, 7.2); strip(20); gap(w, 10);
+        const s = band(w, 20.3); say(s, pace, 17, 'semibold', c.ink, 0.8); s.addSpacer(); say(s, many(f.rest, 'день', 'дня', 'дней') + ' до 5-го', 17, 'regular', c.gray, 0.8);
         if (fam === 'medium') return;
-        w.addSpacer(f.cats.length > 5 ? 14 : null); const h = line(w); say(h, 'Потрачено ' + money(f.spent), 15, 'semibold', c.ink); h.addSpacer();
-        rows(w, pages(h, 'budget', f.cats, 6, c.gray), 6, 14, ([name, sum]) => { const r = line(w, 8); say(r, name, 15, 'regular', c.gray); r.addSpacer(); say(r, money(sum), 15, 'regular', c.ink); });
+        if (fam === 'tall') {
+          const most = Math.max(1, ...f.week.map(x => x.sum)), col = W / 7;
+          gap(w, 15.8); const h = band(w, 20.3); say(h, 'Траты за 7 дней', 17, 'semibold', c.ink); h.addSpacer(); say(h, money(total(f.week, x => x.sum)), 17, 'semibold', c.ink);
+          gap(w, 8); const g = band(w, 71.9);
+          f.week.forEach((x, i) => { const v = column(g), n = Math.max(20, x.sum / most * 50); blank(v, col, 50 - n); cell(v, col, n, q => block(q, 20, n, x.sum > 0 ? c.fill : c.well, 10)); gap(v, 4); cell(v, col, 17.9, q => say(q, WEEK[new Date(x.date + 'T00:00:00Z').getUTCDay()], 15, i === 6 ? 'semibold' : 'regular', i === 6 ? c.ink : c.gray)); });
+        }
+        gap(w, fam === 'tall' ? 8 : 4);
+        const head = h => { say(h, 'Потрачено ' + money(f.spent), 17, 'semibold', c.ink); h.addSpacer(); };
+        if (!f.cats.length) { head(band(w, 32)); return calm('wallet.bifold creditcard', 'Трат ещё нет', c.gray); }
+        table('budget', fam === 'tall' ? 8 : 5, f.cats, c, head, (r, [name, sum]) => { say(r, name, 17, 'regular', c.ink, 0.7); r.addSpacer(); say(r, money(sum), 17, 'semibold', c.ink); });
       },
       lock: f => ({ round: [Math.round(f.share * (f.over ? 0 : 100)) + '%', 'бюджет'], lines: ['Остаток бюджета', money(f.left) + ' сум', f.over ? 'Бюджет закончился' : short(f.perDay) + ' в день'], one: 'Бюджет: ' + short(f.left) }),
     },
     savings: {
       param: 'накопления', look: GREEN, link: () => site('savings'), read: base, title: 'Накопления', facts: savings,
       draw(w, fam, f, d) {
-        const c = GREEN, old = asOf(d), dollars = f.usd ? '≈ ' + usd(f.usd) : '', mark = n => (n < 0 ? c.down : c.up);
+        const c = GREEN, tall = fam === 'tall', old = asOf(d), dollars = f.usd ? '≈ ' + usd(f.usd) : '', mark = n => (n < 0 ? c.down : c.up), change = signed(f.change, short) + ' за ' + at(MON, f.month);
         if (fam === 'small') {
-          top(w, 'savings', 'Накопления', 15, c.gray, 0.7); say(w, short(f.sum), 30, 'bold', c.ink, 0.7); if (old) say(w, 'Данные ' + old, 13, 'regular', c.gray, 0.8); else if (dollars) say(w, dollars, 15, 'semibold', c.ink, 0.8);
-          w.addSpacer(); say(w, 'Проценты за ' + at(MON, f.next), 13, 'regular', c.gray); say(w, '+' + short(f.interest), 20, 'bold', c.up, 0.8);
+          first(w, 'savings', 'Накопления', c.gray, 17, 4); hero(w, short(f.sum), c.ink, 29, 1.5); gap(w, 1); text(w, 17.9, old ? 'Данные ' + old : dollars || 'всего', 15, old ? 'regular' : 'semibold', old ? c.gray : c.ink);
+          drop(40.5); text(w, 15.5, 'Проценты за ' + at(MON, f.next), 13, 'regular', c.gray); text(w, 25, '+' + short(f.interest), 21, 'bold', c.up);
           return;
         }
-        top(w, 'savings', 'Накопления' + (old ? ' · ' + old : f.rate ? ' · $1 = ' + group(f.rate) : ' всего'), 15, c.gray, 0.7); say(w, money(f.sum) + ' сум', 34, 'bold', c.ink, 0.6);
+        first(w, 'savings', 'Накопления' + (old ? ' · ' + old : f.rate ? ' · $1 = ' + group(f.rate) : ' всего'), c.gray); hero(w, money(f.sum) + ' сум', c.ink);
         if (fam === 'medium') {
-          w.addSpacer(); const s = line(w), a = column(s, 2); say(a, 'Проценты за ' + at(NAME, f.next), 13, 'regular', c.gray, 0.8); say(a, '+' + money(f.interest), 20, 'bold', c.up, 0.8);
-          s.addSpacer(); const b = column(s, 2); say(b, dollars || 'Прирост', 13, 'semibold', c.ink); say(b, signed(f.change, short) + ' за ' + at(MON, f.month), 17, 'semibold', mark(f.change), 0.75);
+          // Две равные колонки, низ у них общий.
+          gap(w, 8.8); const s = band(w, 48.7), a = column(s), b = column(s), half = (W + 12) / 2;
+          left(a, half, 15.6, q => say(q, 'Проценты за ' + at(NAME, f.next), 13, 'regular', c.gray, 0.8)); gap(a, 4.4); left(a, half, 28.7, q => say(q, '+' + money(f.interest), 24, 'bold', c.up, 0.7));
+          gap(b, 4.6); text(b, 15.6, dollars || 'Прирост', 13, 'semibold', c.ink); gap(b, 6.4); text(b, 20.3, change, 17, 'semibold', mark(f.change)); gap(b, 1.8);
           return;
         }
-        w.addSpacer(2); const s = line(w, 8); if (dollars) say(s, dollars, 15, 'semibold', c.ink); say(s, signed(f.change, short) + ' за ' + at(MON, f.month), 15, 'semibold', mark(f.change)); s.addSpacer();
-        w.addSpacer(4); const p = line(w, 8); say(p, 'Проценты за ' + at(NAME, f.next), 15, 'regular', c.gray); p.addSpacer(); say(p, '+' + money(f.interest), 15, 'semibold', c.up);
-        w.addSpacer(10); say(w, 'Прирост по месяцам, млн', 13, 'regular', c.gray); w.addSpacer(2);
-        // Столбик с нуля: вверх прирост, вниз убыль.
-        const last = f.months.slice(-7), up1 = Math.max(0, ...last.map(x => x.sum)), low = Math.max(0, ...last.map(x => -x.sum)), k = 34 / Math.max(1, up1 + low), up = Math.round(up1 * k), down = Math.round(low * k), W = columnWidth(room(fam)[0], last.length), g = line(w);
-        last.forEach((x, i) => {
-          if (i) g.addSpacer();
-          const v = column(g), n = Math.max(2, Math.round(Math.abs(x.sum) * k));
-          const word = () => cell(v, W, 15, q => say(q, signed(x.sum, mln), 12, 'semibold', mark(x.sum), 0.7)), stick = color => cell(v, W, n, q => block(q, Math.min(24, W), n, color));
-          if (x.sum >= 0) { if (up > n) blank(v, W, up - n); word(); stick(c.up); if (down) blank(v, W, down + 15); }
-          else { blank(v, W, up + 15); stick(c.down); word(); if (down > n) blank(v, W, down - n); }
-          cell(v, W, 16, q => say(q, at(MON, x.month), 12, x.month === f.month ? 'semibold' : 'regular', x.month === f.month ? c.ink : c.gray));
-        });
-        w.addSpacer(8); const o = line(w); say(o, 'Последние операции', 15, 'semibold', c.ink); o.addSpacer();
-        for (const x of pages(o, 'savings', f.ops.slice(0, 20), 4, c.gray)) { w.addSpacer(); const r = line(w), q = line(r); q.size = new Size(54, 16); say(q, shortDay(x.date), 13, 'regular', c.gray); q.addSpacer(); say(r, x.name, 13, 'regular', c.ink); r.addSpacer(); say(r, signed(x.sum), 13, 'semibold', mark(x.sum)); }
+        gap(w, 3); const s = band(w, 20.3); if (dollars) { say(s, dollars, 17, 'semibold', c.ink); gap(s, 8); } say(s, change, 17, 'semibold', mark(f.change), 0.7);
+        gap(w, 5); const p = band(w, 20.3); say(p, 'Проценты за ' + at(NAME, f.next), 17, 'regular', c.gray); gap(p, 8); say(p, '+' + money(f.interest), 17, 'bold', c.up, 0.7);
+        gap(w, tall ? 14 : 6); text(w, 15.5, 'Прирост по месяцам' + (tall ? ', млн' : ''), 13, 'regular', c.gray); gap(w, 4); steps(w, f.months.slice(-7), f.month, tall ? 88 : 34, tall);
+        if (tall) {
+          const best = Math.max(1, ...f.months.slice(-8).map(x => x.total)); gap(w, 10); text(w, 20.3, 'Всего на конец месяца', 17, 'semibold', c.ink); gap(w, 5.7);
+          for (const x of f.months.slice(-3).reverse()) { const r = band(w, 24); left(r, 48, 24, q => say(q, at(MON, x.month), 15, 'regular', c.gray)); block(r, Math.max(12, (W - 144) * Math.max(0, x.total) / best), 10, c.up, 5); r.addSpacer(); say(r, short(x.total), 15, 'semibold', c.ink); }
+        }
+        gap(w, 4); const head = h => { say(h, 'Последние операции', 17, 'semibold', c.ink); h.addSpacer(); };
+        if (!f.ops.length) { head(band(w, 32)); return calm('wallet.bifold creditcard', 'Операций пока нет', c.gray); }
+        table('savings', 4, f.ops.slice(0, 20), c, head, (r, x) => { left(r, 60, 17.9, q => say(q, shortDay(x.date), 15, 'regular', c.gray)); say(r, x.name, 15, 'regular', c.ink, 0.7); r.addSpacer(); say(r, signed(x.sum), 15, 'semibold', mark(x.sum)); });
       },
       lock: f => ({ round: [String(Math.round(f.sum / 1e6)), 'млн'], lines: ['Накопления', money(f.sum) + ' сум', f.usd ? '≈ ' + usd(f.usd) : signed(f.change, short) + ' за месяц'], one: 'Накопления: ' + short(f.sum) }),
     },
     promo: {
-      param: 'реклама', look: VIOLET, link: () => site('blog'), title: 'Доход с рекламы', facts: (p, day) => ({ ...board(p, day), course: p.course, got: p.got }),
-      /** К проектам — последние оплаты из базы: ими занят низ большого виджета, когда проектов мало. */
-      async read(max) {
-        const [p, d] = await Promise.all([projects(max), base(max).catch(() => null)]);
-        return { ...p, got: d ? all(d).filter(t => t.type === 'income' && same(t.cat) === 'блог').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, 5) : [] };
+      param: 'реклама', look: VIOLET, link: () => site('blog'), read: projects, title: 'Доход с рекламы',
+      facts(p, day) {
+        const f = board(p, day), stage = x => x.done.slice(1, 5).lastIndexOf(true) + 1, items = f.items.map(x => ({ ...x, stage: stage(x) }));
+        return { ...f, items, course: p.course, stages: STAGES.map((name, i) => { const own = items.filter(x => x.stage === i); return { name, last: i === 4, n: own.length, sum: total(own, x => x.sum) }; }).filter(x => x.n).reverse() };
       },
       draw(w, fam, f, d) {
-        const c = VIOLET, old = asOf(d), sums = f.course ? '≈ ' + short(f.sum * f.course) + ' сум' : many(f.items.length, 'проект', 'проекта', 'проектов');
-        const by = new Map(); for (const x of f.items) if (x.paid) by.set(x.who, (by.get(x.who) || 0) + x.sum);
-        const owed = [...by].sort((a, b) => b[1] - a[1]), parts = f.sum ? [[f.due / f.sum, c.gold], [f.work / f.sum, c.lilac]] : [[1, c.well]];
+        const c = VIOLET, old = asOf(d), sums = f.course ? '≈ ' + short(f.sum * f.course) + ' сум' : many(f.items.length, ...MANY), parts = f.sum ? [[f.due / f.sum, c.gold], [f.work / f.sum, c.lilac]] : [[1, c.well]];
+        const color = x => (x.late ? c.bad : x.paid ? c.gold : c.gray), when = x => (x.late ? 'срок был ' + shortDay(x.due) : x.due ? 'до ' + shortDay(x.due) : 'без срока');
         if (fam === 'small') {
-          top(w, 'promo', 'Ждём с рекламы', 13, c.gray, 0.7); say(w, usd(f.sum), 30, 'bold', c.ink, 0.7); say(w, old ? 'Данные ' + old : sums, 13, 'regular', c.gray, 0.8);
-          w.addSpacer(); bar(w, 8, parts); w.addSpacer(5); say(w, f.due ? usd(f.due) + ' к оплате' : f.sum ? 'Всё в работе' : 'Всё оплачено', 13, 'semibold', f.due ? c.gold : c.ink, 0.8);
-          if (owed.length) say(w, owed.map(x => x[0]).join(', '), 13, 'regular', c.ink, 0.8);
+          first(w, 'promo', 'Ждём с рекламы', c.gray, 13, 3); hero(w, usd(f.sum), c.ink, 28, 1.5); gap(w, 0.5); text(w, 15.5, old ? 'Данные ' + old : sums, 13, 'regular', c.gray);
+          drop(f.due ? 46 : 27.5); bar(w, 8, parts); gap(w, 4); text(w, 15.5, f.due ? usd(f.due) + ' к оплате' : f.sum ? 'Всё в работе' : 'Всё оплачено', 13, 'semibold', f.due ? c.gold : c.ink);
+          if (f.due) { gap(w, 3); text(w, 15.5, payers(f, 16), 13, 'regular', c.ink); }
           return;
         }
-        top(w, 'promo', 'Ждём с рекламы · ' + (old || sums), 15, c.gray, 0.7); say(w, usd(f.sum), 34, 'bold', c.ink, 0.6);
-        w.addSpacer(fam === 'medium' ? null : 10); bar(w, 14, parts); w.addSpacer(7);
-        const s = line(w); say(s, 'К оплате ' + usd(f.due), 15, 'semibold', c.gold); s.addSpacer(); say(s, 'В работе ' + usd(f.work), 15, 'semibold', c.lilac);
-        if (fam === 'medium') { if (owed.length) { w.addSpacer(3); say(w, owed.map(x => x[0] + ' ' + usd(x[1])).join(', '), 13, 'regular', c.ink, 0.8); } return; }
-        const few = f.items.length < 4 ? f.got.slice(0, 5 - f.items.length) : [], full = f.items.length > 5 || few.length > 1;
-        w.addSpacer(full ? 14 : null); const h = line(w); say(h, f.items.length ? many(f.items.length, 'проект', 'проекта', 'проектов') + ' на ' + usd(f.sum) : 'Все проекты оплачены', 15, 'semibold', c.ink); h.addSpacer();
-        rows(w, pages(h, 'promo', f.items, 6, c.gray), full ? Math.min(6, f.items.length) : 6, 14, x => { const r = line(w, 8); say(r, nameOf(x), 14, 'semibold', c.ink); r.addSpacer(); say(r, x.late ? 'срок был ' + shortDay(x.due) : x.paid ? 'к оплате' : x.due ? 'до ' + shortDay(x.due) : 'без срока', 13, 'regular', x.late ? c.bad : x.paid ? c.gold : c.gray); say(r, usd(x.sum), 14, 'semibold', c.ink); });
-        if (!few.length) return;
-        w.addSpacer(); w.addSpacer(4); say(w, 'Последние оплаты', 15, 'semibold', c.ink);
-        for (const t of few) { w.addSpacer(); const r = line(w), q = line(r); q.size = new Size(54, 16); say(q, shortDay(t.date), 13, 'regular', c.gray); q.addSpacer(); say(r, title(t.advertiser || t.note || t.sub || 'Блог'), 14, 'regular', c.ink); r.addSpacer(); say(r, '+' + money(t.amount), 14, 'semibold', c.gold); }
+        const tight = fam === 'medium' && f.due > 0;
+        first(w, 'promo', 'Ждём с рекламы · ' + (old || sums), c.gray); hero(w, usd(f.sum), c.ink, tight ? 34 : 35.3, tight ? 1.5 : 2.1);
+        gap(w, tight ? 5.6 : 7.2); bar(w, tight ? 12 : 20, parts); gap(w, tight ? 5 : 10);
+        const s = band(w, tight ? 19.1 : 20.3), z = tight ? 16 : 17; say(s, 'К оплате ' + usd(f.due), z, 'semibold', c.gold, 0.7); s.addSpacer(); say(s, 'В работе ' + usd(f.work), z, 'semibold', c.lilac, 0.7);
+        if (tight) { gap(w, 2.5); text(w, 15.5, payers(f, 38, true), 13, 'regular', c.ink); }
+        if (fam === 'medium') return;
+        if (!f.items.length) return calm('check', 'Всё оплачено', c.gray);
+        const head = h => { say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); h.addSpacer(); };
+        if (fam === 'large') { gap(w, 4); return table('promo', 5, f.items, c, head, (r, x) => { say(r, nameOf(x), 15, 'semibold', c.ink, 0.7); r.addSpacer(); say(r, x.paid ? 'к оплате' : when(x), 15, 'regular', color(x), 0.8); right(r, 58, 17.9, q => say(q, usd(x.sum), 15, 'semibold', c.ink, 0.8)); }); }
+        const most = Math.max(...f.stages.map(x => x.sum), 1); gap(w, 14); text(w, 20.3, 'По этапам', 17, 'semibold', c.ink); gap(w, 5.7);
+        for (const x of f.stages) { const r = band(w, 24); left(r, 116, 24, q => say(q, x.name, 15, 'regular', c.gray, 0.8)); block(r, Math.max(10, (W - 188) * x.sum / most), 10, x.last ? c.gold : c.lilac, 5); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); }
+        gap(w, 8); table('promo', f.stages.length > 4 ? 4 : 5, f.items, c, head, (r, x) => { names(r, nameOf(x), x.paid ? 'Опубликовано, ждёт оплаты' : STAGES[x.stage] + ' · ' + when(x), color(x)); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); });
       },
       lock: f => ({ round: [usd(f.sum), 'реклама'], lines: ['Ждём с рекламы', usd(f.sum), 'к оплате ' + usd(f.due)], one: 'Реклама: ' + usd(f.sum) }),
     },
     board: {
       param: 'проекты', look: VIOLET, link: () => run({ do: 'projects' }), read: projects, title: 'Проекты рекламы', facts: board,
       draw(w, fam, f, d) {
-        const c = VIOLET, old = asOf(d), color = x => (x.late ? c.bad : x.paid ? c.gold : c.gray), step = x => Math.max(0, x.done.indexOf(false)), when = x => (x.paid || !x.due ? '' : (x.late ? ' · срок был ' : ' · до ') + shortDay(x.due));
-        const s = of('board'), open = fam !== 'small' && s.open && find(f, s.open), touch = (r, x) => (canPress ? press(r, nameOf(x), 'board', 'open', idOf(x)) : (r.url = run({ do: 'project', id: idOf(x) })));
+        const c = VIOLET, s = of('board'), tall = fam === 'tall', old = asOf(d), color = x => (x.late ? c.bad : x.paid ? c.gold : c.gray), step = x => Math.max(0, x.done.indexOf(false)), when = x => (x.paid || !x.due ? '' : (x.late ? ' · срок был ' : ' · до ') + shortDay(x.due));
+        const touch = (r, x) => (canPress ? press(r, nameOf(x), 'board', 'open', idOf(x)) : (r.url = run({ do: 'project', id: idOf(x) }))), plus = to => { quiet(to, 'plus', 'Проект', c.ink).url = run({ do: 'new' }); };
         if (fam === 'small') {
-          top(w, 'board', 'Проекты', 15, c.gray, 0.7); say(w, usd(f.sum), 30, 'bold', c.ink, 0.7); if (old) say(w, 'Данные ' + old, 13, 'regular', c.gray, 0.8); w.addSpacer();
-          const x = f.items[0]; if (!x) return void say(w, 'Всё оплачено', 15, 'semibold', c.ink);
-          say(w, nameOf(x), 15, 'semibold', c.ink, 0.8); say(w, x.late ? 'срок был ' + shortDay(x.due) : NEXT[step(x)], 13, 'regular', color(x), 0.7);
+          // Проекты по одному, листаются стрелками.
+          gap(w, 20.4); const h = band(w, 32); say(h, usd(f.sum), 21, 'bold', c.ink, 0.6); h.addSpacer(); const [x] = pages(h, 'board', f.items, 1, c.gray, 25);
+          if (!x) return calm('check', old ? 'Данные ' + old : 'Всё оплачено', c.gray);
+          for (const [s, size, weight, ink] of [[nameOf(x), 17, 'semibold', c.ink], [x.late ? 'срок был ' + shortDay(x.due) : NEXT[step(x)], 15, 'regular', color(x)]]) { const t = say(w, s, size, weight, ink, 0.8); t.lineLimit = 2; w.addSpacer(Z(4)); }
+          w.addSpacer(); if (old) say(w, 'Данные ' + old, 13, 'regular', c.gray, 0.8);
           return;
         }
+        // Открытый проект: касание шага ставит или снимает отметку в таблице. Оплаченный остаётся открытым, чтобы отметку можно было снять.
+        const open = s.open && find(d, s.open);
         if (open) {
-          // Один проект: касание шага ставит или снимает отметку в таблице.
-          const h = line(w, 8), b = cell(h, 30, 28, q => icon(q, 'chevron.left', 13, c.ink)); Object.assign(b, { cornerRadius: 9, backgroundColor: tone(c.well) }); press(b, 'Назад', 'board', 'close');
-          say(h, nameOf(open), 15, 'semibold', c.ink); h.addSpacer(); say(h, usd(open.sum), 17, 'bold', c.ink);
-          const row = (to, i, size) => { const on = open.done[i], r = line(to, size > 13 ? 8 : 6); icon(r, on ? 'checkmark.circle.fill' : 'circle', size + 4, on ? c.gold : c.gray); say(r, STEPS[i], size, on ? 'semibold' : 'regular', on ? c.ink : c.gray, 0.8); r.addSpacer(); press(r, STEPS[i], 'board', 'mark', i); };
-          if (fam === 'large') { w.addSpacer(4); say(w, s.note || (open.due ? 'Срок ' + shortDay(open.due) : 'Без срока') + when(open).replace(/ · (до|срок был) .*/, open.late ? ', прошёл' : ''), 13, 'regular', s.note || open.late ? c.bad : c.gray, 0.7); STEPS.forEach((_, i) => { w.addSpacer(); row(w, i, 16); }); return; }
-          if (s.note) { w.addSpacer(3); say(w, s.note, 13, 'regular', c.bad, 0.7); }
-          const W = columnWidth(room(fam)[0], 2);
-          [0, 1, 2].forEach(y => { w.addSpacer(); const r = line(w); [y, y + 3].forEach((i, n) => { if (n) r.addSpacer(); const q = line(r); q.size = new Size(W, s.note ? 20 : 24); row(q, i, 12); }); });
-          return;
-        }
-        top(w, 'board', s.note || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), 15, s.note ? c.gold : c.gray, 0.7);
-        const h = line(w); say(h, usd(f.sum), fam === 'large' ? 28 : 26, 'bold', c.ink, 0.6); h.addSpacer();
-        if (fam === 'large') { const b = pill(h, '+ Проект', c.well, c.ink, 30); b.url = run({ do: 'new' }); }
-        if (!f.items.length) { w.addSpacer(); say(w, 'Всё оплачено', 15, 'semibold', c.ink); return; }
-        if (fam === 'medium') {
-          for (const [i, x] of f.items.slice(0, 3).entries()) {
-            w.addSpacer(i && f.items.length > 2 ? 4 : null); const r = line(w, 12); touch(r, x); say(r, nameOf(x), 15, 'semibold', c.ink); r.addSpacer();
-            const q = line(r, 3); x.done.forEach(on => block(q, 9, 9, on ? (x.late ? c.bad : x.paid ? c.gold : c.lilac) : c.well, 5));
-            const m = line(r); m.size = new Size(64, 18); m.addSpacer(); say(m, usd(x.sum), 15, 'semibold', c.ink, 0.8);
+          const late = !open.done[4] && !!open.due && open.due < today(), tint = (on, i) => (on ? (i === 5 ? c.gold : c.lilac) : c.gray), meta = s.note || usd(open.sum) + (open.due ? (late ? ' · срок был ' : ' · срок ') + shortDay(open.due) : ' · без срока');
+          const tick = (r, on, i, size) => cell(r, size, size, q => icon(q, on ? 'checkmark.circle.fill' : 'circle', size - 2.4, tint(on, i)));
+          if (fam === 'medium') {
+            gap(w, 20.4); const h = band(w, 32), b = cell(h, 32, 32, q => icon(q, 'left', 19, c.ink, 24)); Object.assign(b, { cornerRadius: Z(10), backgroundColor: tone(c.well) }); press(b, 'Назад', 'board', 'close');
+            gap(h, 8); say(h, s.note || nameOf(open), 17, 'semibold', s.note ? c.bad : c.ink, 0.6); h.addSpacer(); say(h, usd(open.sum), 17, 'bold', c.ink); gap(w, 3.6);
+            for (const at of [0, 1, 2]) { const r = band(w, 28.8); for (const i of [at, at + 3]) { const q = left(r, W / 2, 28.8, q => { tick(q, open.done[i], i, 19); gap(q, 6); say(q, STEPS[i], 13, 'semibold', open.done[i] ? c.ink : c.gray, 0.8); }); press(q, STEPS[i], 'board', 'mark', i); } }
+            return;
           }
-          if (f.items.length < 3) w.addSpacer();
+          gap(w, 20.4); const h = band(w, 32); h.addSpacer(); press(quiet(h, 'left', 'Проекты', c.ink), 'Назад', 'board', 'close'); h.addSpacer();
+          gap(w, 6); text(w, 35.8, nameOf(open), 30, 'bold', c.ink, 0.6); gap(w, 2); text(w, 20.3, meta, tall ? 17 : 16, 'regular', s.note || late ? c.bad : c.gray); gap(w, (tall ? 132.4 : 116.8) - y);
+          const rh = (end - y) / 6; STEPS.forEach((name, i) => { const on = open.done[i], r = band(w, rh); tick(r, on, i, 23.4); gap(r, 8); say(r, name, 17, 'semibold', c.ink, 0.8); r.addSpacer(); say(r, on ? 'Да' : 'Нет', 17, 'regular', tint(on, i)); press(r, name, 'board', 'mark', i); });
           return;
         }
-        if (f.items.length > 6) { w.addSpacer(4); const g = line(w); say(g, many(f.items.length, 'проект', 'проекта', 'проектов'), 13, 'regular', c.gray); g.addSpacer(); f.items = pages(g, 'board', f.items, 5, c.gray); } else if (f.items.length < 4) w.addSpacer();
-        // Проектов мало — у каждого видна полоса шагов: сколько из шести уже сделано.
-        rows(w, f.items, 6, f.items.length < 4 ? 20 : 12, x => {
-          const box = column(w), r = line(box, 8); touch(box, x);
-          const q = column(r, 1); say(q, nameOf(x), 15, 'semibold', c.ink); say(q, NEXT[step(x)] + when(x), 13, 'regular', color(x), 0.8); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); icon(r, 'chevron.right', 11, c.gray);
-          if (f.items.length > 3) return;
-          box.addSpacer(8); const g = line(box, 4), i = step(x); x.done.forEach(on => { const s = g.addStack(); Object.assign(s, { size: new Size(0, 8), cornerRadius: 4, backgroundColor: tone(on ? (x.late ? c.bad : x.paid ? c.gold : c.lilac) : c.well) }); s.addSpacer(); });
-          // Следующий шаг — одним касанием. Оплату отмечают на экране проекта: она сразу становится доходом.
-          if (canPress && f.items.length < 3) { box.addSpacer(10); const b = tile(box, 34, c.well, i === 5 ? 'Отметить оплату' : 'Готово: ' + STEPS[i].toLowerCase(), 14, c.ink, { r: 17 }); press(b, 'Следующий шаг', 'board', i === 5 ? 'open' : 'step', idOf(x) + (i === 5 ? '' : '|' + i)); }
-        });
+        if (fam === 'medium') {
+          gap(w, 20.4); const h = band(w, 32); say(h, s.note || 'Ждём ' + usd(f.sum), s.note ? 13 : 19, 'bold', s.note ? c.bad : c.ink, 0.6); h.addSpacer(); if (old) { say(h, old, 13, 'regular', c.gray); gap(h, 6); }
+          const list = pages(h, 'board', f.items, 3, c.gray); if (canPress) press(right(h, 32, 32, q => icon(q, 'again', 19, c.gray)), 'Обновить', 'board', 'refresh');
+          if (!list.length) return calm('check', 'Всё оплачено', c.gray);
+          for (const x of list) { const r = band(w, 30); touch(r, x); say(r, nameOf(x), 17, 'semibold', c.ink, 0.7); r.addSpacer(); x.done.forEach((on, i) => { if (i) gap(r, 2.4); block(r, 9, 9, on ? (x.late ? c.bad : x.paid ? c.gold : c.lilac) : c.well, 5); }); right(r, 66, 20.3, q => say(q, usd(x.sum), 17, 'semibold', c.ink, 0.8)); }
+          return;
+        }
+        first(w, 'board', s.note || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), s.note ? c.bad : c.gray); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
+        if (!f.items.length) return calm('check', 'Всё оплачено', c.gray, plus);
+        gap(w, tall ? 8.05 : 3.4);
+        table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => {
+          touch(r, x); names(r, nameOf(x), NEXT[step(x)] + when(x), color(x)); r.addSpacer(); say(r, usd(x.sum), 15, 'semibold', c.ink); gap(r, 9.7); icon(r, 'right', 19, c.gray);
+        }, 58.4);
       },
       lock: f => KINDS.promo.lock(f),
     },
@@ -379,84 +465,70 @@ module.exports = async LIFE => {
       draw(w, fam, f, d) {
         const c = WHITE, old = asOf(d);
         if (fam === 'small') {
-          top(w, 'blog', 'Блог, доход', 15, c.gray, 0.7); say(w, mln(f.plus) + ' млн', 30, 'bold', c.ink, 0.7); say(w, 'Снято ' + mln(f.minus) + ' млн', 13, 'semibold', c.down, 0.8);
-          w.addSpacer(3); const s = line(w, 6); if (old) say(s, 'Данные ' + old, 13, 'regular', c.gray, 0.8); else { say(s, at(MON, f.now.month), 13, 'regular', c.gray); say(s, signed(f.now.plus, mln), 13, 'semibold', c.up); if (f.now.minus) say(s, mln(-f.now.minus), 13, 'semibold', c.down); }
-          w.addSpacer(); chart(w, f.months.slice(-6), f.now.month, 22, room(fam)[0]);
+          first(w, 'blog', 'Блог, доход', c.gray, 17, 4); hero(w, mln(f.plus) + ' млн', c.ink, 29, 1.5); gap(w, 1); text(w, 16.7, 'Снято ' + mln(f.minus) + ' млн', 14, 'semibold', c.down); gap(w, 2);
+          const s = band(w, 16.7); if (old) say(s, 'Данные ' + old, 14, 'regular', c.gray, 0.8); else { say(s, at(MON, f.now.month), 14, 'regular', c.gray); gap(s, 6); say(s, signed(f.now.plus, mln), 14, 'semibold', c.up); gap(s, 6); if (f.now.minus) say(s, mln(-f.now.minus), 14, 'semibold', c.down); }
+          drop(24); columns(w, f.months.slice(-6), f.now.month, W, 24, { words: false });
           return;
         }
         if (fam === 'medium') {
-          const s = w.addStack(); s.topAlignContent(); const a = column(s); say(a, 'Доход блога', 15, 'regular', c.gray); say(a, mln(f.plus) + ' млн', 20, 'bold', c.ink); a.addSpacer(); say(a, 'Снято', 15, 'regular', c.gray); say(a, mln(f.minus) + ' млн', 20, 'bold', c.down);
-          s.addSpacer(16); const b = column(s); top(b, 'blog', old ? 'По месяцам ' + old : 'По месяцам, млн', 15, c.gray, 0.7); b.addSpacer(); chart(b, f.months.slice(-5), f.now.month, 92, room(fam)[0] - 118, true);
+          const s = band(w, end); s.topAlignContent(); const a = column(s), b = column(s), R = W - 112, sum = (name, n, color) => { left(a, 112, 20.3, q => say(q, name, 17, 'regular', c.gray, 0.8)); gap(a, 2); left(a, 112, 26.3, q => say(q, mln(n) + ' млн', 22, 'bold', color, 0.7)); };
+          gap(a, 20.4); sum('Доход блога', f.plus, c.ink); gap(a, end - 117.6); sum('Снято', f.minus, c.down);
+          b.size = new Size(Z(R), 0); first(b, 'blog', old ? 'По месяцам ' + old : 'По месяцам, млн', c.gray); gap(b, end - TOP - 90.4); columns(b, f.months.slice(-5), f.now.month, R, 90.4, { below: true });
           return;
         }
-        const on = f.months.find(x => x.month === of('blog').month) || f.now, m = on.month;
-        top(w, 'blog', 'Заработано с блога' + (old ? ' · ' + old : ''), 15, c.gray, 0.7); say(w, money(f.plus) + ' сум', 34, 'bold', c.ink, 0.6); say(w, 'Снято ' + money(f.minus) + ' сум', 17, 'semibold', c.down);
-        w.addSpacer(); chart(w, f.months.slice(-7), m, 136, room(fam)[0], true); w.addSpacer();
-        const fact = (name, value, color) => { const s = line(w); say(s, name, 15, 'regular', c.gray, 0.8); s.addSpacer(); say(s, value, 15, 'semibold', color, 0.8); };
-        fact('Поступило в ' + at(IN, m), signed(on.plus), on.plus ? c.up : c.ink); w.addSpacer(5); fact('Снято в ' + at(IN, m), money(-on.minus), on.minus ? c.down : c.ink); w.addSpacer(5); fact('Накоплено к концу ' + at(OF, m), money(on.sum), c.ink);
+        const on = f.months.find(x => x.month === of('blog').month) || f.now, m = on.month, tall = fam === 'tall';
+        first(w, 'blog', 'Заработано с блога' + (old ? ' · ' + old : ''), c.gray); hero(w, money(f.plus) + ' сум', c.ink); gap(w, 1.5); text(w, 21.5, 'Снято ' + money(f.minus) + ' сум', 18, 'semibold', c.down);
+        gap(w, 8); columns(w, f.months.slice(-7), m, W, tall ? 130 : end - y - 80); gap(w, 8);
+        const fact = (name, value, color) => { const s = band(w, 24); say(s, name, 15.5, 'regular', c.gray, 0.8); s.addSpacer(); say(s, value, 15.5, 'semibold', color, 0.8); };
+        fact('Поступило в ' + at(IN, m), signed(on.plus), on.plus ? c.up : c.ink); fact('Снято в ' + at(IN, m), money(-on.minus), on.minus ? c.down : c.ink); fact('Накоплено к концу ' + at(OF, m), money(on.sum), c.ink);
+        if (!tall) return;
+        gap(w, 8); table('blog', 5, f.ads.slice(0, 20), c, h => { say(h, 'Последняя реклама', 17, 'semibold', c.ink); h.addSpacer(); }, (r, x) => { say(r, x.name, 14, 'regular', c.ink, 0.7); r.addSpacer(); say(r, shortDay(x.date), 14, 'regular', c.gray); right(r, 100, 16.7, q => say(q, '+' + money(x.sum), 14, 'semibold', c.up, 0.8)); });
       },
       lock: f => ({ round: [mln(f.plus), 'блог'], lines: ['Блог: ' + mln(f.plus) + ' млн', 'Снято ' + mln(f.minus) + ' млн', at(MON, f.now.month) + ' ' + signed(f.now.plus, mln) + '  ' + mln(-f.now.minus) + ' млн'], one: 'Блог ' + signed(f.now.plus, mln) + ' ' + mln(-f.now.minus) + ' млн' }),
     },
     entry: {
       param: 'расход', look: WHITE, link: () => run({ do: 'add' }), read: base, title: 'Запись расхода', facts: (d, day) => ({ ...budget(d, day), often: habits(d, day) }),
       draw(w, fam, f, d) {
-        const c = WHITE, s = of('entry'), sum = s.sum || 0, last = s.last && Date.now() - s.last.at < UNDO ? s.last : null, old = asOf(d), left = (f.over ? 'Перерасход ' : 'Осталось ') + short(Math.abs(f.left)), [W, H] = room(fam); void W;
+        const c = WHITE, s = of('entry'), sum = s.sum || 0, last = s.last && Date.now() - s.last.at < UNDO ? s.last : null, old = asOf(d), left_ = (f.over ? 'Перерасход ' : 'Осталось ') + short(Math.abs(f.left)), tall = fam === 'tall';
         if (fam === 'small') {
-          top(w, 'entry', 'Сегодня', 15, c.gray, 0.7); say(w, short(f.today), 28, 'bold', c.ink, 0.7); say(w, old ? 'Данные ' + old : left, 13, 'regular', f.over ? c.down : c.gray, 0.8); w.addSpacer();
-          tile(w, 38, '#2563EB', 'Записать', 15, '#FFFFFF', { r: 19 });
+          first(w, 'entry', 'Сегодня', c.gray, 17, 4); hero(w, short(f.today), c.ink, 29); drop(43.7);
+          text(w, 20.3, old ? 'Данные ' + old : f.over ? 'Перерасход' : 'Осталось', 17, 'regular', c.gray); gap(w, 0.7); text(w, 22.7, short(Math.abs(f.left)), 19, 'semibold', f.over ? c.down : c.ink);
           return;
         }
-        const tiles = (lines, h) => {
-          const n = lines * 3 - 1, count = Math.max(1, Math.ceil(f.often.length / n)), from = ((s.page || 0) % count) * n, list = f.often.slice(from, from + n);
-          for (let y = 0; y < lines; y++) { w.addSpacer(); const r = line(w, 8); for (let x = 0; x < 3; x++) { const i = y * 3 + x, t = list[i];
-            if (i === n) { const b = tile(r, h, c.key, canPress ? 'Ещё' : 'Другое', 13, c.gray); if (canPress) press(b, 'Ещё категории', 'entry', 'more'); else b.url = run({ do: 'add' }); }
-            else if (!t) tile(r, h, c.ground, ' ', 13, c.gray);
-            else { const b = tile(r, h, c.tile, t.name, 13, c.blue, { two: true }); if (canPress) press(b, t.name, 'entry', 'save', t.cat + '|' + t.sub); else b.url = run({ do: 'add', cat: t.cat, sub: t.sub, person: t.person }); } } }
+        const grid = (cols, cells, h) => { const size = (W - 8 * (cols - 1)) / cols; for (let i = 0; i < cells.length; i += cols) { if (i) gap(w, 8); const r = band(w, h, 8); cells.slice(i, i + cols).forEach(draw => draw(r, size, h)); } };
+        const tiles = (cols, lines, h) => {
+          const n = lines * cols - 1, count = Math.max(1, Math.ceil(f.often.length / n)), from = ((s.page || 0) % count) * n, list = f.often.slice(from, from + n), size = cols > 2 ? 14 : 15;
+          grid(cols, [...Array.from({ length: n }, (_, i) => (r, w, h) => { const t = list[i]; if (!t) return blank(r, w, h); const b = tile(r, w, h, c.tile, t.name, size, c.blue, { two: true }); if (canPress) press(b, t.name, 'entry', 'save', t.cat + '|' + t.sub); else b.url = run({ do: 'add', cat: t.cat, sub: t.sub, person: t.person }); }),
+            (r, w, h) => { const b = tile(r, w, h, c.key, canPress ? 'Ещё' : 'Другое', size, c.gray); if (canPress) press(b, 'Ещё категории', 'entry', 'more'); else b.url = run({ do: 'add' }); }], h);
         };
-        if (!canPress) { const h = line(w); say(h, 'Сегодня ' + short(f.today), 15, 'semibold', c.ink); h.addSpacer(); say(h, old ? 'данные ' + old : left, 13, 'regular', f.over ? c.down : c.gray); tiles(fam === 'medium' ? 2 : 6, Math.floor((H - 18 - 8 * (fam === 'medium' ? 2 : 6)) / (fam === 'medium' ? 2 : 6))); return; }
-        const who = to => press(pill(to, s.who || 'Для кого', s.who ? c.tile : c.key, s.who ? c.blue : c.gray), 'Для кого', 'entry', 'who'), undo = to => press(pill(to, 'Отменить', c.key, c.blue), 'Отменить запись', 'entry', 'undo');
-        const keys = (cols, h) => { const list = KEYS[fam]; for (let y = 0; y * cols < list.length; y++) { w.addSpacer(); const r = line(w, cols > 4 ? 6 : 8); for (const k of list.slice(y * cols, y * cols + cols)) press(tile(r, h, c.key, k === 'del' ? q => icon(q, 'delete.left', 19, c.ink) : k, 17, c.ink), k === 'del' ? 'Стереть цифру' : k, 'entry', 'key', k); } };
-        const refresh = to => { const b = cell(to, 28, 32, q => icon(q, 'arrow.clockwise', 15, c.gray)); press(b, 'Обновить', 'entry', 'refresh'); };
-        const said = s.note || (last ? 'Записано: ' + last.name + ', ' + money(last.sum) : ''), tint = s.note ? c.down : last ? c.up : f.over ? c.down : c.gray;
+        const said = s.note || (last && !sum ? 'Записано: ' + last.name + ', ' + money(last.sum) : ''), tint = s.note ? c.down : last && !sum ? c.up : f.over ? c.down : c.gray;
+        if (!canPress) { gap(w, 20.4); text(w, 20.3, 'Сегодня ' + short(f.today) + ' · ' + left_.toLowerCase(), 17, 'semibold', f.over ? c.down : c.ink); gap(w, 8); const n = { medium: 2, large: 6, tall: 10 }[fam]; return tiles(3, n, (end - y - 8 * (n - 1)) / n); }
+        const keys = (cols, h) => grid(cols, KEYS[cols > 4 ? 'medium' : 'large'].map(k => (r, w, h) => press(tile(r, w, h, c.key, k === 'del' ? q => icon(q, 'erase', 22, c.ink) : k, 19, c.ink), k === 'del' ? 'Стереть цифру' : k, 'entry', 'key', k)), h);
+        const pill = (to, w, word, ground, ink, label, ...id) => press(tile(to, w, 32, ground, word, 17, ink, { r: 16 }), label, 'entry', ...id), reload = to => press(cell(to, 32, 32, q => icon(q, 'again', 19, c.gray)), 'Обновить', 'entry', 'refresh');
+        const who = to => pill(to, 92, PEOPLE[Number(s.who) || 0], c.key, c.ink, 'Для кого', 'who'), undo = to => pill(to, 104, 'Отменить', c.key, c.blue, 'Отменить запись', 'undo'), amount = (to, size) => { say(to, money(sum), size, 'bold', sum ? c.ink : c.gray, 0.6); to.addSpacer(); };
+        gap(w, 20.4);
         if (fam === 'medium') {
           if (s.step && sum) {
-            const h = line(w, 8), b = cell(h, 32, 32, q => icon(q, 'chevron.left', 14, c.ink)); Object.assign(b, { cornerRadius: 10, backgroundColor: tone(c.key) }); press(b, 'Назад к сумме', 'entry', 'back');
-            say(h, s.note || money(sum), s.note ? 13 : 26, 'bold', s.note ? c.down : c.ink, 0.6); h.addSpacer(); who(h); tiles(2, Math.floor((H - 32 - 16) / 2));
+            const h = band(w, 36), b = tile(h, 32, 32, c.key, q => icon(q, 'left', 19, c.ink, 24)); press(b, 'Назад к сумме', 'entry', 'back'); gap(h, 8);
+            if (s.note) { say(h, s.note, 13, 'semibold', c.down, 0.6); h.addSpacer(); } else amount(h, 30); who(h); drop(80); tiles(3, 2, 36);
             return;
           }
-          const h = line(w, 8); h.size = new Size(0, 38);
-          if (sum) { say(h, money(sum), 28, 'bold', c.ink, 0.6); h.addSpacer(); press(pill(h, 'Далее', c.blue, ['#FFFFFF', '#14294D'], 34), 'Далее', 'entry', 'next'); }
-          else { const q = column(h, 1); say(q, said || 'Сегодня ' + short(f.today), 15, 'semibold', said ? tint : c.ink, 0.7); say(q, old ? left + ' · ' + old : left, 13, 'regular', f.over ? c.down : c.gray); h.addSpacer(); if (last) undo(h); else refresh(h); }
-          keys(6, Math.floor((H - 38 - 16) / 2));
+          const h = band(w, 38);
+          if (sum) { amount(h, 30); press(tile(h, 92, 36, c.blue, 'Далее', 17, ['#FFFFFF', '#14294D'], { r: 18 }), 'Далее', 'entry', 'next'); }
+          else {
+            if (!said) { icon(h, 'wallet.bifold creditcard', 30, c.blue); gap(h, 12); }
+            names(h, s.note || (last ? last.name : 'Сегодня ' + short(f.today)), last && !s.note ? 'Записано ' + money(last.sum) : left_ + (old ? ' · ' + old : ''), last || !f.over ? c.gray : c.down, s.note ? c.down : last ? c.up : c.ink, 2.2); h.addSpacer(); (last ? undo : reload)(h);
+          }
+          drop(76); keys(6, 34);
           return;
         }
-        const h = line(w, 6), k = Math.floor((H - 34 - 18 - 7 * 8) / 6); say(h, money(sum), 30, 'bold', sum ? c.ink : c.gray, 0.6); h.addSpacer(); if (last && !sum) undo(h); else who(h); refresh(h);
-        say(w, said || (sum ? 'Теперь выберите категорию' : 'Сегодня ' + short(f.today) + ' · ' + left.toLowerCase() + (old ? ' · ' + old : '')), 14, said || sum ? 'semibold' : 'regular', said ? tint : sum ? c.blue : f.over ? c.down : c.gray, 0.7);
-        keys(4, k); tiles(3, k);
+        const h = band(w, 42, 4); amount(h, 35.3); (last && !sum ? undo : who)(h); reload(h);
+        text(w, 20.3, said || (sum ? 'Записать ' + money(sum) + ' в категорию:' : 'Сегодня ' + short(f.today) + ' · ' + left_.toLowerCase() + (old ? ' · ' + old : '')), 16, said || sum ? 'semibold' : 'regular', said ? tint : sum ? c.blue : f.over ? c.down : c.gray);
+        const kh = tall ? 56 : 34, lines = tall ? 5 : 3, th = tall ? 43 : 36, rest = (end - y - kh * 3 - 16 - th * lines - 8 * (lines - 1)) / 2; gap(w, rest); keys(4, kh); drop(th * lines + 8 * (lines - 1)); tiles(tall ? 2 : 3, lines, th);
       },
       lock: f => ({ round: ['+', 'расход'], lines: ['Записать расход', 'Сегодня ' + money(f.today), 'Осталось ' + short(f.left)], one: 'Сегодня ' + short(f.today) }),
     },
   };
-  /** Месяцы блога: вверх заработано, вниз снято. Выбранный подсвечен; на большом виджете месяц можно нажать. */
-  function chart(to, months, on, height, space, words = false) {
-    const c = WHITE, text = words ? 15 : 0, head = words ? 18 : 0, best = Math.max(1, ...months.map(x => x.plus)), low = Math.max(0, ...months.map(x => x.minus)), k = (height - head - text * 2 - 1) / (best + low), up = Math.round(best * k), down = height - head - text * 2 - 1 - up, W = columnWidth(space, months.length), thick = words ? Math.min(26, W - 8) : W, g = line(to);
-    months.forEach((x, i) => {
-      if (i) g.addSpacer();
-      const v = column(g), now = words && x.month === on;
-      if (now) { v.backgroundColor = tone(c.now); v.cornerRadius = 9; }
-      if (words) press(v, at(NAME, x.month), 'blog', 'month', x.month);
-      const word = (s, color, h, weight = 'semibold') => cell(v, W, h, q => say(q, s, 12, weight, color, 0.7)), stick = (n, color) => cell(v, W, n, q => block(q, thick, n, color));
-      const a = x.plus ? Math.max(3, Math.round(x.plus * k)) : 0, b = x.minus ? Math.max(3, Math.min(down, Math.round(x.minus * k))) : 0;
-      if (up > a) blank(v, W, up - a);
-      if (words) word(x.plus ? signed(x.plus, mln) : ' ', c.up, text);
-      if (a) stick(Math.min(a, up), c.up);
-      block(v, W, 1, c.line, 0);
-      if (b) stick(b, c.down);
-      if (words) word(x.minus ? mln(-x.minus) : ' ', c.down, text);
-      if (down > b) blank(v, W, down - b);
-      if (words) word(at(MON, x.month), now ? c.ink : c.gray, head, now ? 'semibold' : 'regular');
-    });
-  }
 
   /* ---------- Действия: одни и те же для кнопок виджета и окон в приложении ---------- */
   /** Расход сначала ложится в память телефона, потом уходит в базу: без связи запись не пропадёт. */
@@ -487,18 +559,18 @@ module.exports = async LIFE => {
   const DO = {
     entry: {
       key(s, k) { const n = s.sum || 0, next = k === 'del' ? Math.floor(n / 10) : k === '000' ? n * 1000 : n * 10 + Number(k); if (next <= 999999999) s.sum = next; if (next) s.last = null; },
-      who(s) { s.who = ['', ...PEOPLE][(['', ...PEOPLE].indexOf(s.who || '') + 1) % 5]; },
+      who(s) { s.who = ((Number(s.who) || 0) + 1) % PEOPLE.length; },
       next(s) { s.step = 1; s.page = 0; }, back(s) { s.step = 0; }, more(s) { s.page = (s.page || 0) + 1; },
       async save(s, what, done) {
         if (!s.sum) { s.note = 'Сначала наберите сумму'; return; }
-        const [cat, sub = ''] = what.split('|'), d = await base(Infinity), usual = habits(d, today()).find(x => x.cat === cat && x.sub === sub) || { name: sub || cat, person: 'Муж' }, o = await record({ cat, sub, person: s.who || usual.person }, s.sum);
-        Object.assign(s, { sum: 0, step: 0, page: 0, who: '', last: { id: o.id, name: usual.name, sum: o.amount, at: Date.now() } });
+        const [cat, sub = ''] = what.split('|'), { name } = habits(await base(Infinity), today()).find(x => x.cat === cat && x.sub === sub) || { name: sub || cat }, o = await record({ cat, sub, person: PEOPLE[Number(s.who) || 0] }, s.sum);
+        Object.assign(s, { sum: 0, step: 0, page: 0, last: { id: o.id, name, sum: o.amount, at: Date.now() } });
         done(); // второе касание той же плитки уже ничего не запишет
         if ((await base(0)).error) s.note = 'Записано на телефоне: нет связи';
       },
       async undo(s) { const l = s.last; if (!l) return; if (await cancel(l.id)) Object.assign(s, { last: null, note: 'Запись отменена' }); else Object.assign(s, { last: null, note: 'Уже на сайте, удалите там' }); },
     },
-    board: { open(s, id) { s.open = id; }, close(s) { s.open = ''; }, async step(s, what) { const [row, who, sum, i] = what.split('|'), id = [row, who, sum].join('|'), x = find(await projects(Infinity), id); if (x && !x.done[+i]) await mark(id, +i); }, async mark(s, i) { const x = await mark(s.open, +i); s.open = +i === 5 && x.done[5] ? '' : idOf(x); if (!s.open) s.note = 'Оплачено: доход добавит сайт'; } },
+    board: { open(s, id) { s.open = id; }, close(s) { s.open = ''; }, async mark(s, i) { s.open = idOf(await mark(s.open, +i)); } },
     blog: { month(s, m) { s.month = m; } },
   };
   /** Касание кнопки в виджете. Ошибку показывает сам виджет. */
@@ -506,7 +578,7 @@ module.exports = async LIFE => {
     const [, kind, name, ...more] = id.split(':').map(decodeURIComponent), s = of(kind), save = () => { state.at = Date.now(); keep('state', state); };
     let early = false; const done = () => { save(); early = true; };
     s.note = '';
-    try { await (name === 'refresh' ? KINDS[kind].read(0) : name === 'page' ? (s.page = (s.page || 0) + 1) : DO[kind][name](s, more.join(':'), done)); }
+    try { await (name === 'refresh' ? KINDS[kind].read(0) : name === 'page' ? (s.page = Number(more[0]) || 0) : DO[kind][name](s, more.join(':'), done)); }
     catch (e) { logError(e); s.note = e.message; }
     if (early) { Object.assign(state, load('state')); of(kind).note = s.note; } // пока шла отправка, человек мог набрать следующую сумму
     save();
@@ -528,10 +600,10 @@ module.exports = async LIFE => {
     if (lock) {
       const x = kind.lock(f);
       if (fam === 'accessoryInline') w.addText(x.one);
-      else if (fam === 'accessoryCircular') { w.addAccessoryWidgetBackground = true; middle(w, s => say(s, x.round[0], 17, 'semibold', plain.ink, 0.5)); middle(w, s => say(s, x.round[1], 10, 'regular', plain.gray, 0.6)); }
-      else x.lines.forEach((s, i) => say(w, s, i === 1 ? 16 : 13, i === 2 ? 'regular' : 'semibold', i === 2 ? plain.gray : plain.ink, 0.6));
+      else if (fam === 'accessoryCircular') { w.addAccessoryWidgetBackground = true; for (const [i, s] of x.round.entries()) { const b = line(w); b.addSpacer(); say(b, s, (i ? 10 : 17) / k, i ? 'regular' : 'semibold', i ? plain.gray : plain.ink, 0.5); b.addSpacer(); } }
+      else x.lines.forEach((s, i) => say(w, s, (i === 1 ? 16 : 13) / k, i === 2 ? 'regular' : 'semibold', i === 2 ? plain.gray : plain.ink, 0.6));
     } else {
-      w.backgroundColor = tone(kind.look.ground); w.setPadding(16, 16, 16, 16); shape = /^extra/.test(fam) ? 'large' : fam; kind.draw(w, shape, f, d);
+      w.backgroundColor = tone(kind.look.ground); begin(w, /Portrait$|^tall$/.test(fam) ? 'tall' : /^extra/.test(fam) ? 'large' : fam); kind.draw(w, shape, f, d);
     }
     w.url = kind.link();
     // Чаще 15 минут iPhone всё равно не обновляет; в полночь меняется «в день».
@@ -607,8 +679,8 @@ module.exports = async LIFE => {
     const i = await pick('Life OS', (d.error ? 'Нет связи, цифры ' + (asOf(d) || 'недавние') + '.\n' : '') + 'Осталось на месяц ' + money(f.left) + ' сум', ['Записать расход', 'Проекты рекламы', 'Посмотреть виджеты', 'Как поставить на экран']);
     if (i === 0) return add({});
     if (i === 1) return list();
-    if (i === 2) { const n = await pick('Какой виджет?', '', names.map(x => KINDS[x].title)); if (n >= 0) await (await build(names[n], 'medium')).presentMedium(); return; }
-    if (i === 3) return tell('Как поставить', 'Подержите палец на пустом месте экрана → «Изменить» → «Добавить виджет» → Scriptable → выберите размер.\n\nПодержите палец на новом виджете → «Изменить виджет». Script: ' + Script.name() + '. Parameter — одно слово:\n' + names.map(x => KINDS[x].param).join('\n'));
+    if (i === 2) { const n = await pick('Какой виджет?', '', names.map(x => KINDS[x].title)); if (n < 0) return; const z = await pick('Какой размер?', '', ['Средний', 'Самый высокий', 'Большой', 'Маленький']); if (z >= 0) await (await build(names[n], ['medium', 'tall', 'large', 'small'][z]))['present' + ['Medium', 'ExtraLargePortrait', 'Large', 'Small'][z]](); return; }
+    if (i === 3) return tell('Как поставить', 'Подержите палец на пустом месте экрана → «Изменить» → «Добавить виджет» → Scriptable → выберите размер. Как раньше: «Проекты» — самый высокий, остальные — средние.\n\nПодержите палец на новом виджете → «Изменить виджет». Script: ' + Script.name() + '. Parameter — одно слово:\n' + names.map(x => KINDS[x].param).join('\n'));
   }
 
   if (!server) throw new Error('Нет личной ссылки. Скопируйте код на сайте: «Настройки» → «Виджеты».');
