@@ -261,9 +261,25 @@ module.exports = async LIFE => {
   /** Плитка точного размера, подпись по центру. */
   const tile = (to, w, h, ground, label, size, color, { r = 10, two = false } = {}) => cell(to, w, h, b => { Object.assign(b, { cornerRadius: Z(r), backgroundColor: tone(ground) }); if (typeof label === 'function') return label(b); const t = say(b, label, size, 'semibold', color, 0.7); if (two) { t.lineLimit = 2; t.centerAlignText(); } });
 
-  const BLUE = { ground: ['#1B3A6B', '#14294D'], ink: '#FFFFFF', gray: '#FFFFFFC4', fill: '#8AB8FF', well: '#FFFFFF2E', bad: '#FF9A8F', ok: '#7FE3A8' };
+  const BLUE = { ground: ['#1C3A6E', '#14284F'], ink: '#FFFFFF', gray: '#D2DCEB', fill: '#8FB3F5', well: '#FFFFFF2E', bad: '#FF9A8F', ok: '#7FE3A8', big: '#F0CF7A' };
+  /** Фон бюджета как у карточки «Осталось на месяц» на сайте («Ночной стадион», 30.12.2026). */
+  const NIGHT = ['#14284F', '#1C3A6E', '#2C2D58'];
+  /** Фон целиком: тот же переход цвета и бледная «10» в углу, как водяной знак на карточке сайта. Цифры — линиями: текста в рисунке нет. */
+  function night(width, height) {
+    const c = new DrawContext(), mix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
+    Object.assign(c, { size: new Size(width, height), opaque: true, respectScreenScale: true });
+    const n = 60;
+    for (let i = 0; i < n; i++) { const t = i / (n - 1), col = t < 0.55 ? mix(NIGHT[0], NIGHT[1], t / 0.55) : mix(NIGHT[1], NIGHT[2], (t - 0.55) / 0.45); c.setFillColor(new Color(col)); c.fillRect(new Rect(width * i / n, 0, width / n + 1, height)); }
+    const h = height * 0.95, d = h * 0.15, top = height * 0.3, x0 = width - h * 0.98;
+    c.setStrokeColor(new Color('#FFFFFF', 0.06)); c.setFillColor(new Color('#FFFFFF', 0.06)); c.setLineWidth(d);
+    const one = new Path(); one.move(new Point(x0, top + h * 0.2)); one.addLine(new Point(x0 + h * 0.2, top)); one.addLine(new Point(x0 + h * 0.2, top + h)); c.addPath(one); c.strokePath();
+    const zero = new Path(), cx = x0 + h * 0.62, rx = h * 0.24, ry = h * 0.43;
+    for (let i = 0; i <= 48; i++) { const a = i / 48 * 2 * Math.PI, pt = new Point(cx + rx * Math.sin(a), top + h / 2 - ry * Math.cos(a)); i ? zero.addLine(pt) : zero.move(pt); }
+    c.addPath(zero); c.strokePath();
+    return c.getImage();
+  }
   const GREEN = { ground: ['#0F5132', '#0B3A25'], ink: '#FFFFFF', gray: '#FFFFFFC4', up: '#7FE3A8', down: '#FFA69C', well: '#FFFFFF2E', bad: '#FFA69C', ok: '#7FE3A8' };
-  const VIOLET = { ground: ['#43297A', '#321E5E'], ink: '#FFFFFF', gray: '#FFFFFFC9', gold: '#FFD166', lilac: '#BFA6FF', bad: '#FFA69C', well: '#FFFFFF2E', ok: '#7FE3A8' };
+  const VIOLET = { ground: ['#4A3323', '#3A2719'], ink: '#FFFFFF', gray: '#FFFFFFC9', gold: '#FFD166', lilac: '#E3C9A4', bad: '#FFA69C', well: '#FFFFFF2E', ok: '#7FE3A8' }; // коричневый по просьбе владельца 30.12.2026
   const WHITE = { ground: ['#FFFFFF', '#16202E'], ink: ['#14294D', '#EFEFEF'], gray: ['#5B6B85', '#B4BECC'], up: ['#14804A', '#6FD3A0'], down: ['#C93B45', '#FF9A8F'], now: ['#E3ECFF', '#2A3D66'], line: ['#14294D26', '#EFEFEF33'], blue: ['#2563EB', '#8AB8FF'], tile: ['#E3ECFF', '#26375C'], key: ['#EEF1F6', '#26313F'], bad: ['#C93B45', '#FF9A8F'], ok: ['#14804A', '#6FD3A0'] };
   const plain = { ink: '#FFFFFF', gray: '#FFFFFF99' }; // экран блокировки красит сам
 
@@ -357,6 +373,17 @@ module.exports = async LIFE => {
       draw(w, fam, f, d) {
         const c = BLUE, old = asOf(d), word = f.over ? 'Перерасход' : 'Осталось', color = f.over ? c.bad : c.ink, pace = f.over ? 'Бюджет закончился' : short(f.perDay) + ' в день';
         const strip = h => bar(w, h, [[f.share, f.over ? c.bad : c.fill], [1 - f.share, c.well]]);
+        { const g = new LinearGradient(); Object.assign(g, { colors: NIGHT.map(x => tone(x)), locations: [0, 0.55, 1], startPoint: new Point(0, 0), endPoint: new Point(1, 1) }); w.backgroundGradient = g; }
+        if (fam === 'medium') { try { w.backgroundImage = night(wide, tiny); } catch (e) { logError(e); } }
+        if (fam === 'medium') {
+          // Как карточка «Осталось на месяц» на сайте: золотая сумма, справа «Можно в день», полоса потраченного, внизу «Потрачено X из Y».
+          first(w, 'budget', (f.over ? 'Перерасход' : 'Осталось на месяц') + (old ? ' · ' + old : ''), c.gray); gap(w, 2.1);
+          const h = band(w, 42.1), a = line(h); a.bottomAlignContent(); say(a, money(f.left), 29, 'bold', f.over ? c.bad : c.big, 0.55); gap(a, 5); say(a, 'сум', 15, 'regular', c.gray); h.addSpacer();
+          const r = column(h); right(r, 100, 15.6, q => say(q, 'Можно в день', 13, 'regular', c.gray, 0.8)); gap(r, 2); right(r, 100, 24, q => say(q, f.over ? '0' : f.perDay >= 1e6 ? short(f.perDay) : money(f.perDay), 19, 'bold', c.ink, 0.6));
+          gap(w, 9.2); const spent = f.over ? 1 : Math.min(1, Math.max(0, f.all > 0 ? f.spent / f.all : 0)); bar(w, 10, [[spent, f.over ? c.bad : c.fill], [1 - spent, c.well]]); gap(w, 18);
+          const b = band(w, 20.3); say(b, 'Потрачено', 15, 'regular', c.gray, 0.7); gap(b, 4); say(b, money(f.spent), 15, 'semibold', c.ink, 0.7); gap(b, 4); say(b, 'из', 15, 'regular', c.gray, 0.7); gap(b, 4); say(b, money(f.all), 15, 'semibold', c.ink, 0.7); b.addSpacer();
+          return;
+        }
         if (fam === 'small') {
           first(w, '', word, c.gray); hero(w, short(f.left), color, 30); gap(w, 1.5); text(w, 17.9, old ? 'Данные ' + old : 'из ' + short(f.all), 15, 'regular', c.gray);
           drop(37.9); strip(14); gap(w, 6); text(w, 17.9, pace, 15, 'regular', c.gray);
