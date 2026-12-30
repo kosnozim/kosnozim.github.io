@@ -261,10 +261,10 @@ module.exports = async LIFE => {
   /** Плитка точного размера, подпись по центру. */
   const tile = (to, w, h, ground, label, size, color, { r = 10, two = false } = {}) => cell(to, w, h, b => { Object.assign(b, { cornerRadius: Z(r), backgroundColor: tone(ground) }); if (typeof label === 'function') return label(b); const t = say(b, label, size, 'semibold', color, 0.7); if (two) { t.lineLimit = 2; t.centerAlignText(); } });
 
-  const BLUE = { ground: ['#1B3A6B', '#14294D'], ink: '#FFFFFF', gray: '#FFFFFFC4', fill: '#8AB8FF', well: '#FFFFFF2E', bad: '#FF9A8F', ok: '#7FE3A8' };
-  const GREEN = { ground: ['#0F5132', '#0B3A25'], ink: '#FFFFFF', gray: '#FFFFFFC4', up: '#7FE3A8', down: '#FFA69C', well: '#FFFFFF2E', bad: '#FFA69C', ok: '#7FE3A8' };
-  const VIOLET = { ground: ['#43297A', '#321E5E'], ink: '#FFFFFF', gray: '#FFFFFFC9', gold: '#FFD166', lilac: '#BFA6FF', bad: '#FFA69C', well: '#FFFFFF2E', ok: '#7FE3A8' };
-  const WHITE = { ground: ['#FFFFFF', '#16202E'], ink: ['#14294D', '#EFEFEF'], gray: ['#5B6B85', '#B4BECC'], up: ['#14804A', '#6FD3A0'], down: ['#C93B45', '#FF9A8F'], now: ['#E3ECFF', '#2A3D66'], line: ['#14294D26', '#EFEFEF33'], blue: ['#2563EB', '#8AB8FF'], tile: ['#E3ECFF', '#26375C'], key: ['#EEF1F6', '#26313F'], bad: ['#C93B45', '#FF9A8F'], ok: ['#14804A', '#6FD3A0'] };
+  const BLUE = { ground: ['#16294F', '#0E1C38'], ink: '#F2EAD8', gray: '#E2E8F2BD', fill: '#E2BD62', well: '#FFFFFF24', bad: '#FF9A8F', ok: '#7FD3A6', big: '#F0CF7A' };
+  const GREEN = { ground: ['#3A2A1C', '#2A1F15'], ink: '#F2EAD8', gray: '#EADBC2BD', up: '#A6DDAE', down: '#FFA69C', well: '#FFFFFF24', bad: '#FFA69C', ok: '#A6DDAE', big: '#F0CF7A' };
+  const VIOLET = { ground: ['#5E1B2A', '#451420'], ink: '#F5E6C8', gray: '#F1DFBFC4', gold: '#F0CF7A', lilac: '#D9A7B3', bad: '#FFA69C', well: '#FFFFFF24', ok: '#7FD3A6', big: '#F0CF7A' };
+  const WHITE = { ground: ['#0E1C38', '#0A1428'], ink: ['#F2EAD8', '#F2EAD8'], gray: ['#B9C3D6', '#B9C3D6'], up: ['#7FD3A6', '#7FD3A6'], down: ['#FF9A8F', '#FF9A8F'], now: ['#1F3762', '#1F3762'], line: ['#F2EAD833', '#F2EAD833'], blue: ['#E2BD62', '#E2BD62'], tile: ['#1A2D52', '#1A2D52'], key: ['#16294F', '#16294F'], bad: ['#FF9A8F', '#FF9A8F'], ok: ['#7FD3A6', '#7FD3A6'], big: ['#F0CF7A', '#F0CF7A'] };
   const plain = { ink: '#FFFFFF', gray: '#FFFFFF99' }; // экран блокировки красит сам
 
   const site = (part = '') => LIFE.link.replace(/#[^~]*/, '#' + part);
@@ -355,7 +355,7 @@ module.exports = async LIFE => {
     budget: {
       param: 'бюджет', look: BLUE, link: () => site(), read: base, title: 'Остаток бюджета', facts: budget,
       draw(w, fam, f, d) {
-        const c = BLUE, old = asOf(d), word = f.over ? 'Перерасход' : 'Осталось', color = f.over ? c.bad : c.ink, pace = f.over ? 'Бюджет закончился' : short(f.perDay) + ' в день';
+        const c = BLUE, old = asOf(d), word = f.over ? 'Перерасход' : 'Осталось', color = f.over ? c.bad : c.big, pace = f.over ? 'Бюджет закончился' : short(f.perDay) + ' в день';
         const strip = h => bar(w, h, [[f.share, f.over ? c.bad : c.fill], [1 - f.share, c.well]]);
         if (fam === 'small') {
           first(w, '', word, c.gray); hero(w, short(f.left), color, 30); gap(w, 1.5); text(w, 17.9, old ? 'Данные ' + old : 'из ' + short(f.all), 15, 'regular', c.gray);
@@ -383,11 +383,11 @@ module.exports = async LIFE => {
       draw(w, fam, f, d) {
         const c = GREEN, tall = fam === 'tall', old = asOf(d), dollars = f.usd ? '≈ ' + usd(f.usd) : '', mark = n => (n < 0 ? c.down : c.up), change = signed(f.change, short) + ' за ' + at(MON, f.month);
         if (fam === 'small') {
-          first(w, 'savings', 'Накопления', c.gray, 17, 4); hero(w, short(f.sum), c.ink, 29, 1.5); gap(w, 1); text(w, 17.9, old ? 'Данные ' + old : dollars || 'всего', 15, old ? 'regular' : 'semibold', old ? c.gray : c.ink);
+          first(w, 'savings', 'Накопления', c.gray, 17, 4); hero(w, short(f.sum), c.big, 29, 1.5); gap(w, 1); text(w, 17.9, old ? 'Данные ' + old : dollars || 'всего', 15, old ? 'regular' : 'semibold', old ? c.gray : c.ink);
           drop(40.5); text(w, 15.5, 'Проценты за ' + at(MON, f.next), 13, 'regular', c.gray); text(w, 25, '+' + short(f.interest), 21, 'bold', c.up);
           return;
         }
-        first(w, 'savings', 'Накопления' + (old ? ' · ' + old : f.rate ? ' · $1 = ' + group(f.rate) : ' всего'), c.gray); hero(w, money(f.sum) + ' сум', c.ink);
+        first(w, 'savings', 'Накопления' + (old ? ' · ' + old : f.rate ? ' · $1 = ' + group(f.rate) : ' всего'), c.gray); hero(w, money(f.sum) + ' сум', c.big);
         if (fam === 'medium') {
           // Две равные колонки, низ у них общий.
           gap(w, 8.8); const s = band(w, 48.7), a = column(s), b = column(s), half = (W + 12) / 2;
@@ -418,13 +418,13 @@ module.exports = async LIFE => {
         const c = VIOLET, old = asOf(d), sums = f.course ? '≈ ' + short(f.sum * f.course) + ' сум' : many(f.items.length, ...MANY), parts = f.sum ? [[f.due / f.sum, c.gold], [f.work / f.sum, c.lilac]] : [[1, c.well]];
         const color = x => (x.late ? c.bad : x.paid ? c.gold : c.gray), when = x => (x.late ? 'срок был ' + shortDay(x.due) : x.due ? 'до ' + shortDay(x.due) : 'без срока');
         if (fam === 'small') {
-          first(w, 'promo', 'Ждём с рекламы', c.gray, 13, 3); hero(w, usd(f.sum), c.ink, 28, 1.5); gap(w, 0.5); text(w, 15.5, old ? 'Данные ' + old : sums, 13, 'regular', c.gray);
+          first(w, 'promo', 'Ждём с рекламы', c.gray, 13, 3); hero(w, usd(f.sum), c.big, 28, 1.5); gap(w, 0.5); text(w, 15.5, old ? 'Данные ' + old : sums, 13, 'regular', c.gray);
           drop(f.due ? 46 : 27.5); bar(w, 8, parts); gap(w, 4); text(w, 15.5, f.due ? usd(f.due) + ' к оплате' : f.sum ? 'Всё в работе' : 'Всё оплачено', 13, 'semibold', f.due ? c.gold : c.ink);
           if (f.due) { gap(w, 3); text(w, 15.5, payers(f, 16), 13, 'regular', c.ink); }
           return;
         }
         const tight = fam === 'medium' && f.due > 0;
-        first(w, 'promo', 'Ждём с рекламы · ' + (old || sums), c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tight ? 34 : 35.3, tight ? 1.5 : 2.1);
+        first(w, 'promo', 'Ждём с рекламы · ' + (old || sums), c.gray, 17, 9); hero(w, usd(f.sum), c.big, tight ? 34 : 35.3, tight ? 1.5 : 2.1);
         gap(w, tight ? 5.6 : 7.2); bar(w, tight ? 12 : 20, parts); gap(w, tight ? 5 : 10);
         const s = band(w, tight ? 19.1 : 20.3), z = tight ? 16 : 17; say(s, 'К оплате ' + usd(f.due), z, 'semibold', c.gold, 0.7); s.addSpacer(); say(s, 'В работе ' + usd(f.work), z, 'semibold', c.lilac, 0.7);
         if (tight) { gap(w, 2.5); text(w, 15.5, payers(f, 38, true), 13, 'regular', c.ink); }
@@ -474,7 +474,7 @@ module.exports = async LIFE => {
           for (const x of list) { const r = band(w, 30); touch(r, x); say(r, nameOf(x), 17, 'semibold', c.ink, 0.7); r.addSpacer(); x.done.forEach((on, i) => { if (i) gap(r, 2.4); block(r, 9, 9, on ? (x.late ? c.bad : x.paid ? c.gold : c.lilac) : c.well, 5); }); right(r, 66, 20.3, q => say(q, usd(x.sum), 17, 'semibold', c.ink, 0.8)); }
           return;
         }
-        first(w, 'board', stuck || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), stuck ? c.bad : c.gray, 17, 9); hero(w, usd(f.sum), c.ink, tall ? 35.3 : 30);
+        first(w, 'board', stuck || 'Ждём с рекламы' + (old ? ' · ' + old : f.due ? ' · ' + usd(f.due) + ' к оплате' : ''), stuck ? c.bad : c.gray, 17, 9); hero(w, usd(f.sum), c.big, tall ? 35.3 : 30);
         if (!f.items.length) return calm('check', 'Всё оплачено', c.gray, plus);
         gap(w, tall ? 8.05 : 3.4);
         table('board', tall ? 7 : 4, f.items, c, h => { if (tall) say(h, many(f.items.length, ...MANY), 17, 'semibold', c.ink); else plus(h); h.addSpacer(); if (tall) plus(h); }, (r, x) => {
@@ -488,7 +488,7 @@ module.exports = async LIFE => {
       draw(w, fam, f, d) {
         const c = WHITE, old = asOf(d);
         if (fam === 'small') {
-          first(w, 'blog', 'Блог, доход', c.gray, 17, 4); hero(w, mln(f.plus) + ' млн', c.ink, 29, 1.5); gap(w, 1); text(w, 16.7, 'Снято ' + mln(f.minus) + ' млн', 14, 'semibold', c.down); gap(w, 2);
+          first(w, 'blog', 'Блог, доход', c.gray, 17, 4); hero(w, mln(f.plus) + ' млн', c.big, 29, 1.5); gap(w, 1); text(w, 16.7, 'Снято ' + mln(f.minus) + ' млн', 14, 'semibold', c.down); gap(w, 2);
           const s = band(w, 16.7); if (old) say(s, 'Данные ' + old, 14, 'regular', c.gray, 0.8); else { say(s, at(MON, f.now.month), 14, 'regular', c.gray); gap(s, 6); say(s, signed(f.now.plus, mln), 14, 'semibold', c.up); gap(s, 6); if (f.now.minus) say(s, mln(-f.now.minus), 14, 'semibold', c.down); }
           drop(24); columns(w, f.months.slice(-6), f.now.month, W, 24, { words: false });
           return;
@@ -500,7 +500,7 @@ module.exports = async LIFE => {
           return;
         }
         const on = f.months.find(x => x.month === of('blog').month) || f.now, m = on.month, tall = fam === 'tall';
-        first(w, 'blog', 'Заработано с блога' + (old ? ' · ' + old : ''), c.gray); hero(w, money(f.plus) + ' сум', c.ink); gap(w, 1.5); text(w, 21.5, 'Снято ' + money(f.minus) + ' сум', 18, 'semibold', c.down);
+        first(w, 'blog', 'Заработано с блога' + (old ? ' · ' + old : ''), c.gray); hero(w, money(f.plus) + ' сум', c.big); gap(w, 1.5); text(w, 21.5, 'Снято ' + money(f.minus) + ' сум', 18, 'semibold', c.down);
         gap(w, 8); columns(w, f.months.slice(-7), m, W, tall ? 130 : end - y - 80); gap(w, 8);
         const fact = (name, value, color) => { const s = band(w, 24); say(s, name, 15.5, 'regular', c.gray, 0.8); s.addSpacer(); say(s, value, 15.5, 'semibold', color, 0.8); };
         fact('Поступило в ' + at(IN, m), signed(on.plus), on.plus ? c.up : c.ink); fact('Снято в ' + at(IN, m), money(-on.minus), on.minus ? c.down : c.ink); fact('Накоплено к концу ' + at(OF, m), money(on.sum), c.ink);
@@ -514,7 +514,7 @@ module.exports = async LIFE => {
       draw(w, fam, f, d) {
         const c = WHITE, s = of('entry'), sum = s.sum || 0, last = s.last && Date.now() - s.last.at < UNDO ? s.last : null, old = asOf(d), left_ = (f.over ? 'Перерасход ' : 'Осталось ') + short(Math.abs(f.left)), tall = fam === 'tall';
         if (fam === 'small') {
-          first(w, 'entry', 'Сегодня', c.gray, 17, 4); hero(w, short(f.today), c.ink, 29); drop(43.7);
+          first(w, 'entry', 'Сегодня', c.gray, 17, 4); hero(w, short(f.today), c.big, 29); drop(43.7);
           text(w, 20.3, old ? 'Данные ' + old : f.over ? 'Перерасход' : 'Осталось', 17, 'regular', c.gray); gap(w, 0.7); text(w, 22.7, short(Math.abs(f.left)), 19, 'semibold', f.over ? c.down : c.ink);
           return;
         }
@@ -841,4 +841,5 @@ module.exports = async LIFE => {
   catch (e) { await tell('Не получилось', e.message); }
   await sent;
 };
+// Цвета «Ночной стадион» (30.12.2026): тёмно-синий, бордо, коричневый, золото.
 // конец
