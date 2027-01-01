@@ -93,6 +93,20 @@ pl={}
 for p in b['elements']:
     if p['id'] in used:
         pl[p['id']]={'n':p['web_name'],'t':tm[p['team']],'pos':p['element_type'],'f':p['form'],'ep':p['ep_this'],'pg':p['points_per_game'],'ch':p['chance_of_playing_next_round'],'c':p['now_cost'],'own':p['selected_by_percent'],'st':p['status'],'news':p['news'],'fx':{w:opp(p['team'],w) for w in fx},'pts':{w:live[w].get(p['id'],{}).get('total_points',0) for w in gws},'s':{w:[live[w].get(p['id'],{}).get(k,0) for k in K] for w in gws}}
+# прогноз: до стартового свистка игрока пересчитывается, потом заморожен
+PR={}
+for path in(os.path.join(os.path.dirname(os.path.abspath(__file__)),'pred-seed.json'),'data.json'):
+    try: x=json.load(open(path))
+    except Exception: continue
+    for w,v in (x.get('pred',{}) if path=='data.json' else x).items(): PR.setdefault(w,{}).update(v)
+for w in[w for w in(cur,cur+1) if w<=38]:
+    q=PR.setdefault(str(w),{})
+    for i,p in pl.items():
+        F=p['fx'].get(w,[])
+        if any(x[4] for x in F) and str(i) in q: continue
+        ch=EL[i]['chance_of_playing_this_round' if w==cur else 'chance_of_playing_next_round']
+        q[str(i)]=round((.6*float(p['pg'])+.4*float(p['f']))*(100 if ch is None else ch)/100*sum([0,1.25,1.15,1,.85,.7][x[2]]*(1.05 if x[1] else .95) for x in F),1)
+PR={w:v for w,v in PR.items() if int(w)>=cur-1}
 # матчи текущего тура: счёт, минута, события, предварительные бонусы
 LV=[];nmv=lambda i:EL[i]['web_name']
 team_of={p['id']:p['team'] for p in b['elements']}
@@ -108,5 +122,5 @@ for f in sorted(fx[cur],key=lambda f:(f['kickoff_time'] or 'z',f['id'])):
     mins=max([live[cur].get(i,{}).get('minutes',0) for i,t in team_of.items() if t in(f['team_h'],f['team_a'])] or [0])
     LV.append({'id':f['id'],'h':tm[f['team_h']],'a':tm[f['team_a']],'hs':f['team_h_score'],'as':f['team_a_score'],'ko':f['kickoff_time'],'st':int(bool(f['started'])),'fp':int(bool(f['finished_provisional'])),'m':min(90,max(f['minutes'] or 0,mins)),'ev':evs,'bon':bon})
 ev=next((e for e in b['events'] if e['id']==cur+1),None)
-json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel':DU,'lv':LV,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel':DU,'lv':LV,'pred':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('OK',cur)

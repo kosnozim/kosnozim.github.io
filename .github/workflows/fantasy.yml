@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['fantasy/update.py', '.github/workflows/fantasy.yml']
+    paths: ['fantasy/update.py', 'fantasy/pred-seed.json', '.github/workflows/fantasy.yml']
 permissions:
   contents: write
 concurrency:
@@ -30,6 +30,7 @@ jobs:
           git config user.email fantasy-bot@users.noreply.github.com
           gh auth setup-git
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin fantasy-data && git show FETCH_HEAD:data.json > data.json || rm -f data.json # прежние прогнозы
           flag=""; [ "$CRON" = "7,22,37,52 11-23 * * *" ] && flag="--if-needed"
           end=$((SECONDS + 20000))
           while :; do
