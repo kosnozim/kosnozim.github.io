@@ -47,9 +47,59 @@ def team(i):
 with ThreadPoolExecutor(6) as ex: T=dict(ex.map(team,ids))
 EL={p['id']:p for p in b['elements']}
 tm={t['id']:t['short_name'] for t in b['teams']}
+done=max([e['id'] for e in b['events'] if e['finished']],default=0)
+# ---------- прогноз: коэффициенты букмекеров + история игроков (модель обучена на сезонах 2022-27)
+import csv,io,time
+import fpl_model as FM
+HERE=os.path.dirname(os.path.abspath(__file__));MODEL=json.load(open(os.path.join(HERE,'model.json')));ST=json.load(open(os.path.join(HERE,'prior.json')))
+def odds_csv(u): # football-data.co.uk, не чаще раза в 30 минут
+    f=os.path.join(MEM,re.sub(r'\W+','_',u))
+    if not os.path.exists(f) or time.time()-os.path.getmtime(f)>1800:
+        x=subprocess.run(['curl','-sSL','-m','30','https://www.football-data.co.uk/'+u],capture_output=True).stdout.decode('utf-8-sig','ignore')
+        if x.startswith('Div'): open(f,'w').write(x)
+    try: return [q for q in csv.DictReader(io.StringIO(open(f).read())) if q['Div']=='E0']
+    except Exception: return []
+SN={'Man United':'Man Utd','Tottenham':'Spurs','Coventry':'Coventry City','Hull':'Hull City','Ipswich':'Ipswich Town','Sheffield United':'Sheffield Utd'}
+tid={t['name']:t['id'] for t in b['teams']};tt=lambda n:tid.get(SN.get(n,n)) or tid.get(n)
+yr=int(b['events'][0]['deadline_time'][2:4]);OG={};WIN={};obs=[]
+for q in odds_csv(f'mmz4281/{yr:02d}{yr+1:02d}/E0.csv')+odds_csv('fixtures.csv'):
+    try:
+        v=[float(q[k]) for k in('AvgH','AvgD','AvgA','Avg>2.5','Avg<2.5')];k=(tt(q['HomeTeam']),tt(q['AwayTeam']))
+        if None in k: continue
+        OG[k]=FM.odds_goals(*v);z=sum(1/x for x in v[:3]);WIN[k]=[round(100/x/z) for x in v[:3]]
+        ago=max(0,(now.date()-datetime.datetime.strptime(q['Date'],'%d/%m/%Y').date()).days/7);obs.append((*k,*OG[k],ago))
+    except (ValueError,KeyError,ZeroDivisionError): pass
+RT=FM.ratings(obs) if len(obs)>20 else (.33,.12,{},{})
+goals=lambda h,a:OG.get((h,a)) or FM.rate_goals(RT,h,a)   # коэффициента ещё нет: сила команд по прошлым
+def feed(w,ok=lambda i:True):
+    for x in (gc if w<=done else g)(f'event/{w}/live/')['elements']:
+        e=EL.get(x['id']);t=x['stats']
+        if e and ok(x['id']): FM.update(ST.setdefault(str(e['code']),FM.new()),t['minutes'],t['starts'],float(t['expected_goals']),float(t['expected_assists']),t['total_points'],t['bps'],t['saves'],t['defensive_contribution'])
+sl=sorted(float(e['selected_by_percent']) for e in b['elements'])
+import bisect
+def forecast(w):
+    o={}
+    for i,e in EL.items():
+        S=ST.get(str(e['code']));y=0.
+        ch=e['chance_of_playing_this_round'] if w==cur else e['chance_of_playing_next_round'] if w==cur+1 else 0 if e['status']=='u' else None
+        if S and S['s'][1][1]>.5 and ch!=0:
+            sel=bisect.bisect_left(sl,float(e['selected_by_percent']))/len(sl)
+            for f in fx[w]:
+                if e['team'] not in(f['team_h'],f['team_a']): continue
+                hm=int(f['team_h']==e['team']);l=goals(f['team_h'],f['team_a']);lf,la=l if hm else l[::-1]
+                v=FM.feats(S,e['element_type'],e['now_cost']/10,sel,hm,lf,la);q=FM.predict(MODEL,v)
+                if v[9]>=30: q=(q+MODEL['i']+sum(a*c for a,c in zip(MODEL['c'],v)))/2
+                y+=max(0,q)
+        o[i]=round(y*(100 if ch is None else ch)/100,1)
+    return o
+for w in range(1,done+1): feed(w)
+FC={cur:forecast(cur)} if cur>done else {}
+over={t for f in fx[cur] if f['finished_provisional'] for t in(f['team_h'],f['team_a'])}
+if cur>done: feed(cur,lambda i:EL[i]['team'] in over)
+for w in fx:
+    if w>cur: FC[w]=forecast(w)
 # что было бы: лучший капитан и лучшая одиннадцать по каждому завершённому туру
 W=[]
-done=max([e['id'] for e in b['events'] if e['finished']],default=0)
 def week(w):
     k=gc(f'entry/{ME}/event/{w}/picks/')
     if 'picks' not in k: return None
@@ -83,7 +133,7 @@ for x in reversed(g(f'entry/{ME}/transfers/')):
 def sell(i):
     n=EL[i]['now_cost'];c=buy.get(i,n-EL[i]['cost_change_start']);return c+(n-c)//2 if n>c else n
 squad=[[p['element'],sell(p['element'])] for p in k['picks']]
-market=[p['id'] for t in(1,2,3,4) for p in sorted([p for p in b['elements'] if p['element_type']==t and p['status']=='a' and p['can_transact'] and p['minutes']>=36*done],key=lambda p:-.6*float(p['points_per_game'])-.4*float(p['form']))[:30]]
+market=[p['id'] for t in(1,2,3,4) for p in sorted([p for p in b['elements'] if p['element_type']==t and p['status']=='a' and p['can_transact'] and p['minutes']>=36*done],key=lambda p:-sum(FC[w][p['id']] for w in FC if cur<w<cur+4))[:30]]
 chips=[[c['name'],c['start_event'],c['stop_event'],c['number']] for c in b['chips']]
 used={p[0] for t in T.values() for w in gws if t['picks'][w] for p in t['picks'][w]['p']}|{i for t in T.values() for w in gws for s in t['tr'][w] for i in s}|set(market)|{i for i,_ in squad}
 def opp(tid,w): return [[tm[f['team_a'] if f['team_h']==tid else f['team_h']],int(f['team_h']==tid),f['team_h_difficulty'] if f['team_h']==tid else f['team_a_difficulty'],f['kickoff_time'],int(bool(f['started'])),int(bool(f['finished_provisional']))] for f in fx[w] if tid in(f['team_h'],f['team_a'])]
@@ -97,14 +147,12 @@ PR={}
 for path in(os.path.join(os.path.dirname(os.path.abspath(__file__)),'pred-seed.json'),'data.json'):
     try: x=json.load(open(path))
     except Exception: continue
-    for w,v in (x.get('pred',{}) if path=='data.json' else x).items(): PR.setdefault(w,{}).update(v)
-for w in[w for w in(cur,cur+1) if w<=38]:
+    for w,v in (x.get('pred2',{}) if path=='data.json' else x).items(): PR.setdefault(w,{}).update(v)
+for w,v in FC.items():
     q=PR.setdefault(str(w),{})
     for i,p in pl.items():
-        F=p['fx'].get(w,[])
-        if any(x[4] for x in F) and str(i) in q: continue
-        ch=EL[i]['chance_of_playing_this_round' if w==cur else 'chance_of_playing_next_round']
-        q[str(i)]=round((.6*float(p['pg'])+.4*float(p['f']))*(100 if ch is None else ch)/100*sum([0,1.25,1.15,1,.85,.7][x[2]]*(1.05 if x[1] else .95) for x in F),1)
+        if str(i) in q and any(x[4] for x in p['fx'].get(w,[])): continue
+        q[str(i)]=v[i]
 PR={w:v for w,v in PR.items() if int(w)>=cur-1}
 # матчи текущего тура: счёт, минута, события, предварительные бонусы
 LV=[];nmv=lambda i:EL[i]['web_name']
@@ -119,7 +167,7 @@ for f in sorted(fx[cur],key=lambda f:(f['kickoff_time'] or 'z',f['id'])):
             above=sum(1 for w,_ in bp if w>v)
             if above<3: bon.append([i,nmv(i),3-above,v])
     mins=max([live[cur].get(i,{}).get('minutes',0) for i,t in team_of.items() if t in(f['team_h'],f['team_a'])] or [0])
-    LV.append({'id':f['id'],'h':tm[f['team_h']],'a':tm[f['team_a']],'hs':f['team_h_score'],'as':f['team_a_score'],'ko':f['kickoff_time'],'st':int(bool(f['started'])),'fp':int(bool(f['finished_provisional'])),'m':min(90,max(f['minutes'] or 0,mins)),'ev':evs,'bon':bon})
+    LV.append({'id':f['id'],'h':tm[f['team_h']],'a':tm[f['team_a']],'od':WIN.get((f['team_h'],f['team_a'])),'xg':[round(x,1) for x in goals(f['team_h'],f['team_a'])],'hs':f['team_h_score'],'as':f['team_a_score'],'ko':f['kickoff_time'],'st':int(bool(f['started'])),'fp':int(bool(f['finished_provisional'])),'m':min(90,max(f['minutes'] or 0,mins)),'ev':evs,'bon':bon})
 ev=next((e for e in b['events'] if e['id']==cur+1),None)
-json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel2':DU,'lv':LV,'pred':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel2':DU,'lv':LV,'pred2':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('OK',cur)

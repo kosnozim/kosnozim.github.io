@@ -71,7 +71,7 @@ input[type=range]{flex:1 1 160px;height:44px;accent-color:var(--gold)}#gw{font-s
 <h2 id="pt" style="margin-top:34px"></h2><p id="pn"></p><div id="xi" style="margin-top:12px"></div>
 <details><summary>Ещё варианты трансфера</summary><div id="tr" class="list"></div></details>
 <details><summary>Кого купили соперники</summary><p id="sn"></p><div id="sp" class="list"></div></details>
-<details><summary>Как это посчитано</summary><p>Прогноз игрока: средние очки за матч (60%) и форма (40%) с поправкой на силу соперника, поле и травмы из FPL. Ротацию он не видит. Составы взяты последние известные. Выигрыш от трансфера считается за три тура; без бесплатного трансфера он стоит 4 очка. План пересчитывается каждый час, во время матчей чаще.</p></details></div></section>
+<details><summary>Как это посчитано</summary><p>Прогноз даёт модель, обученная на играх АПЛ с 2022 года. Она учитывает коэффициенты букмекеров (сколько голов ждут от каждой команды), xG и xA игрока, его минуты, бонусы, защитные действия и прошлые сезоны, а также травмы из FPL. Коэффициентов на дальние туры ещё нет, там сила команд берётся по прошлым матчам. Ротацию тренера заранее не знает никто. На 18 турах этого сезона, которых модель не видела, средняя ошибка 2,4 очка на игрока. Выигрыш от трансфера считается за три тура; без бесплатного трансфера он стоит 4 очка. Пересчёт каждый час.</p></details></div></section>
 <section class="band" data-v="chase" style="background:var(--deep)"><div class="in"><h2>Вся лига вокруг вас</h2><p id="ran"></p><div id="rad"></div></div></section>
 <section class="band" id="whatif" data-v="stats"><div class="in"><h2 id="wh"></h2><p id="wn"></p><div id="ws"></div><div class="wt"><button id="wp" aria-label="Предыдущий тур">‹</button><div><b id="wg"></b><div class="num" id="wf"></div></div><button id="wx" aria-label="Следующий тур">›</button></div><div class="tools" style="justify-content:center"><button id="w0">Как было</button><button id="w1">Идеально</button></div><div id="wl"></div><p id="wc"></p></div></section>
 <style>
@@ -125,7 +125,7 @@ const fm=x=>Number.isInteger(x)?''+x:x.toFixed(1).replace('.',',');
 $('re').onclick=async()=>{$('re').className='sp';await Promise.race([fetch(location.pathname,{cache:'reload'}).catch(()=>{}),wait(4000)]);location.reload()};
 let D,S={};try{S=JSON.parse(localStorage.duel||'{}')}catch{}
 const save=()=>{try{localStorage.duel=JSON.stringify(S)}catch{}};
-const T=i=>D.teams[i],prd=(id,g)=>+(D.pred?.[g]?.[id]??D.pl[id].ep)||0;
+const T=i=>D.teams[i],prd=(id,g)=>+(D.pred2?.[g]?.[id]??D.pl[id].ep)||0;
 // v: факт или, до матча, прогноз; e: ожидаемый итог; f: матч ещё не начался
 const val=(id,g)=>{const p=D.pl[id],f=p.fx[g]||[],st=g<D.cur||f.some(x=>x[4]),v=st?p.pts[g]:prd(id,g);return{v,e:isL(id,g)?v+prd(id,g)*Math.max(0,90-p.s[g][0])/90:v,f:!st}};
 const psum=(t,g)=>{const k=T(t).picks[g];return k?k.p.reduce((s,p)=>s+p[1]*prd(p[0],g),0)-k.cost:0};
@@ -144,7 +144,7 @@ function draw(){run++;const g=S.g,A=T(D.me).picks[g],B=T(S.r).picks[g];
  $('n1').textContent=T(D.me).n+' (внизу)';$('n2').textContent=T(S.r).n+' (вверху)';
  const a=sum(D.me,g),b=sum(S.r,g);$('sc').textContent=real(D.me,g)+' : '+real(S.r,g);$('scp').textContent='прогноз '+fm(r1(psum(D.me,g)))+' : '+fm(r1(psum(S.r,g)));
  const live=g==D.cur&&document.querySelector('#pitch i.f');const pd=[...new Set([...(A?.p||[]),...(B?.p||[])].map(p=>p[0]))].filter(i=>!val(i,g).f&&!isL(i,g)),er=pd.reduce((s,i)=>s+Math.abs(val(i,g).v-prd(i,g)),0)/pd.length;
- $('sl').textContent='Под игроком слева прогноз, справа факт: зелёный выше прогноза, красный ниже.'+(live||document.querySelector('#pitch .lv')?` Белым кольцом отмечены те, кто играет сейчас. С учётом сыгранного идёте к ${fm(r1(a))} : ${fm(r1(b))}.`:'')+(pd.length?` Средняя ошибка на игрока: ${fm(r1(er))}.`:'')+(g==18?' Прогноз на этот тур восстановлен по данным до его начала.':'');
+ $('sl').textContent='Под игроком слева прогноз, справа факт: зелёный выше прогноза, красный ниже.'+(live||document.querySelector('#pitch .lv')?` Белым кольцом отмечены те, кто играет сейчас. С учётом сыгранного идёте к ${fm(r1(a))} : ${fm(r1(b))}.`:'')+(pd.length?` Средняя ошибка на игрока: ${fm(r1(er))}.`:'')+(g==18?' Прогноз на этот тур посчитан новой моделью по данным до его начала.':'');
  const d=tot(D.me,D.cur)-tot(S.r,D.cur),n=T(S.r).n;
  $('head').textContent=d<0?`До ${n} ${och(-d)}`:d?`Отрыв от ${n}: ${och(d)}`:`Поровну с ${n}`;
  const rk=D.L.e.map(t=>tot(t,D.cur)).filter(x=>x>tot(D.me,D.cur)).length+1;
@@ -176,7 +176,7 @@ const fxs=(i,n=3)=>{const o=[];for(let g=D.cur+1;g<=Math.min(38,D.cur+n);g++)o.p
 // фишки, доступные к следующему туру
 const left=t=>{const g=Math.min(38,D.cur+1);return D.chips.filter(c=>c[1]<=g&&g<=c[2]&&T(t).chips.filter(u=>u[0]==c[0]&&u[1]>=c[1]&&u[1]<=c[2]).length<c[3]).map(c=>CH[c[0]]||c[0])};
 
-const pjj=(i,g)=>{const q=D.pl[i];return(.6*q.pg+.4*q.f)*(g==D.cur+1?(q.ch??100)/100:1)*(q.fx[g]||[]).reduce((s,x)=>s+[0,1.25,1.15,1,.85,.7][x[2]]*(x[1]?1.05:.95),0)};
+const pjj=(i,g)=>+D.pred2?.[g]?.[i]||0;
 // лучшая одиннадцать и капитан на тур n
 function lu(ids,n){const v=[0,1,2,3,4].map(t=>ids.filter(i=>D.pl[i]?.pos==t).sort((a,b)=>pjj(b,n)-pjj(a,n)));let m=null;for(let d=3;d<6;d++)for(let k=2;k<6;k++){const a=10-d-k;if(a<1||a>3)continue;const x=[...v[1].slice(0,1),...v[2].slice(0,d),...v[3].slice(0,k),...v[4].slice(0,a)],s=x.reduce((q,i)=>q+pjj(i,n),0);if(!m||s>m.s)m={x,s}}m.c=[...m.x].sort((a,b)=>pjj(b,n)-pjj(a,n));m.b=ids.filter(i=>!m.x.includes(i)).sort((a,b)=>(D.pl[a].pos==1)-(D.pl[b].pos==1)||pjj(b,n)-pjj(a,n));return m}
 // половина поля: [имя, клуб, позиция, цифра, капитан, класс]
@@ -211,7 +211,7 @@ function chase(){const c=D.cur,f=D.done,t=S.r,n=esc(T(t).n),sq=D.squad.map(x=>x[
  const xi=(ids,g)=>lu(ids,g).s,x3=ids=>[1,2,3].reduce((s,k)=>s+(c+k<39?xi(ids,c+k):0),0),e3=i=>[1,2,3].reduce((s,k)=>s+(c+k<39?pjj(i,c+k):0),0),x0=x3(sq),club={},o=[];for(const i of sq)club[D.pl[i].t]=(club[D.pl[i].t]||0)+1;
  for(const[i,s]of D.squad)for(const k of D.market){const a=D.pl[i],b=D.pl[k];if(a.pos!=b.pos||sq.includes(k)||b.c>s+D.bank||(club[b.t]||0)-(a.t==b.t)>=3||e3(k)<=e3(i))continue;o.push({i,k,d:r1(x3(sq.map(y=>y==i?k:y))-x0)})}
  const sc=x=>x.d+(back&&!his.includes(x.k)?.8:0),m2=o.filter(x=>x.d>.5).sort((x,y)=>sc(y)-sc(x))[0],mine=m2?sq.map(i=>i==m2.i?m2.k:i):sq;
- const capt=(L,hc,k)=>{const at=L.c.filter(i=>D.pl[i].pos>2),top=at[0]??L.c[0],near=at.filter(i=>pjj(i,k)>=pjj(top,k)-.7);return back?near.find(i=>i!=hc)??top:near.includes(hc)?hc:top};
+ const capt=(L,hc,k)=>{const at=L.c.filter(i=>D.pl[i].pos>2),top=at[0]??L.c[0],near=at.filter(i=>pjj(i,k)>=pjj(top,k)-.5);return back?near.find(i=>i!=hc)??top:near.includes(hc)?hc:top};
  const row=G.map(k=>{const M=lu(mine,k),H=his.length?lu(his,k):null,hc=H?.c.find(i=>D.pl[i].pos>2),q=capt(M,hc,k);return{n:k,M,H,hc,k:q,d:H?M.s+pjj(q,k)-H.s-pjj(hc,k):0,bb:M.b.reduce((s,i)=>s+pjj(i,k),0)}});
  // дорожка
  let gap=-gap0;const pts=[],road=[],sgn=v=>fm(r1(v)).replace('-','−').replace(/^(?=[1-9]|0,)/,v>0?'+':'');
@@ -273,7 +273,7 @@ function liveV(){const c=D.cur,A=T(D.me).picks[c],B=T(S.r).picks[c],w=(k,i)=>k?.
  $('lh').textContent='Матчи тура '+c;
  $('lt').innerHTML=`<div class="lt"><div><span>${esc(T(D.me).n)}</span><div class="num">${real(D.me,c)}</div><small>не доиграли: ${wait(A)}</small></div><div><span>${esc(T(S.r).n)}</span><div class="num">${real(S.r,c)}</div><small>не доиграли: ${wait(B)}</small></div></div>`;
  const st=m=>m.fp?'Завершён':on(m)?(m.m?m.m+'′':'Начался'):KO(m.ko);
- $('ml').innerHTML=seq.map(m=>{const o=own(m);return`<button class="mt${on(m)?' lv':''}" data-m="${+m.id}"><span class="tm">${shirt(m.h)}${esc(m.h)}</span><span class="num">${m.st?`${+m.hs||0} : ${+m.as||0}`:'–'}</span><span class="tm r">${esc(m.a)}${shirt(m.a)}</span><small>${on(m)?'<s></s>':''}${st(m)}. ${o.length?o.map(nm).join(', '):'ваших игроков нет'}</small></button>`}).join('');
+ $('ml').innerHTML=seq.map(m=>{const o=own(m);return`<button class="mt${on(m)?' lv':''}" data-m="${+m.id}"><span class="tm">${shirt(m.h)}${esc(m.h)}</span><span class="num">${m.st?`${+m.hs||0} : ${+m.as||0}`:'–'}</span><span class="tm r">${esc(m.a)}${shirt(m.a)}</span><small>${on(m)?'<s></s>':''}${st(m)}. ${o.length?o.map(nm).join(', '):'ваших игроков нет'}</small>${m.od&&!m.st?`<small>Букмекеры: ${+m.od[0]}% · ничья ${+m.od[1]}% · ${+m.od[2]}%, голы ${fm(+m.xg[0])} : ${fm(+m.xg[1])}</small>`:''}</button>`}).join('');
  const m=L.find(x=>x.id==M)||seq[0];if(!m){$('mw').innerHTML='';return}
  const E={goals_scored:'Гол',own_goals:'Автогол',assists:'Ассист',penalties_missed:'Незабитый пенальти',penalties_saved:'Отбитый пенальти',red_cards:'Красная'},im=k=>own(m).reduce((s,i)=>s+w(k,i)*D.pl[i].pts[c],0);
  $('mw').innerHTML=`<div class="mw${on(m)?' lv':''}"><div class="sb"><div>${shirt(m.h)}<b>${esc(m.h)}</b></div><div><div class="num">${m.st?`${+m.hs||0} : ${+m.as||0}`:KO(m.ko)}</div><small>${on(m)?'<s></s>Идёт, '+st(m):m.fp?'Завершён':'Ещё не начался'}</small></div><div>${shirt(m.a)}<b>${esc(m.a)}</b></div></div><div class="pg"><u style="width:${m.fp?100:m.m/90*100}%"></u></div>
