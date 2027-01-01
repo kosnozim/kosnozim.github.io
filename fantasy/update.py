@@ -61,21 +61,20 @@ def week(w):
     best=max(opt,key=lambda p:(p[2],p[1]));mu=max(2,cap[1]);so=sum(p[2] for p in opt);oi={p[0] for p in opt}
     return {'g':w,'cap':N(cap[0]),'cp':cap[2],'best':N(best[0]),'bp':best[2],'fact':act+(cap[1]-1)*cap[2],'ideal':so+(mu-1)*best[2],'cl':(mu-1)*best[2]-(cap[1]-1)*cap[2],'bl':so-act,'x':mu,'p':[[N(a),tm[EL[a]['team']],EL[a]['element_type'],v,c,int(a in oi),int(a==best[0])] for a,c,v in P]}
 with ThreadPoolExecutor(6) as ex: W=[x for x in ex.map(week,range(1,done+1)) if x]
-# за счёт чего набирают те, кто впереди или догоняет: капитан, остальные, штрафы
-tt=lambda i:next((x[2] for x in reversed(T[i]['h']) if x[0]<=done),0)
-aim={ME}
-for l in leagues:
-    o=sorted([i for i in l['e'] if i!=ME],key=tt);aim|=set([i for i in o if tt(i)>tt(ME)][:5])|set([i for i in o if tt(i)<=tt(ME)][-2:])
+# за счёт чего набирают: капитан, остальные, штрафы по каждому туру для всех команд лиг.
+# прошлые туры берём из прежнего data.json, последний завершённый считаем заново
+try: old=json.load(open('data.json')).get('duel2',{})
+except Exception: old={}
 def duel(i):
-    R=[];P={}
-    for w in range(max(1,done-5),done+1):
+    R=[x for x in old.get(str(i),[]) if x[0]<done];have={x[0] for x in R}
+    for w in [h['event'] for h in H0[i] if h['event']<=done and h['event'] not in have]:
         k=gc(f'entry/{i}/event/{w}/picks/')
         if 'picks' not in k: continue
         L={x['id']:x['stats']['total_points'] for x in gc(f'event/{w}/live/')['elements']};on=[p for p in k['picks'] if p['multiplier']]
         c=max(on,key=lambda p:p['multiplier']);R.append([w,EL[c['element']]['web_name'],L.get(c['element'],0)*(c['multiplier']-1),sum(L.get(p['element'],0) for p in on),k['entry_history']['event_transfers_cost']])
-        for p in on: P[p['element']]=P.get(p['element'],0)+L.get(p['element'],0)
-    return i,{'r':R,'p':{EL[a]['web_name']+'|'+str(a):v for a,v in P.items()}}
-with ThreadPoolExecutor(6) as ex: DU=dict(ex.map(duel,aim))
+    return i,sorted(R)
+H0={i:[{'event':x[0]} for x in t['h']] for i,t in T.items()}
+with ThreadPoolExecutor(8) as ex: DU=dict(ex.map(duel,T))
 # состав к следующему туру, цены продажи и рынок (Free Hit откатывается)
 mc=dict((c[1],c[0]) for c in T[ME]['chips']);base=cur-1 if mc.get(cur)=='freehit' else cur
 k=g(f'entry/{ME}/event/{base}/picks/');buy={}
@@ -122,5 +121,5 @@ for f in sorted(fx[cur],key=lambda f:(f['kickoff_time'] or 'z',f['id'])):
     mins=max([live[cur].get(i,{}).get('minutes',0) for i,t in team_of.items() if t in(f['team_h'],f['team_a'])] or [0])
     LV.append({'id':f['id'],'h':tm[f['team_h']],'a':tm[f['team_a']],'hs':f['team_h_score'],'as':f['team_a_score'],'ko':f['kickoff_time'],'st':int(bool(f['started'])),'fp':int(bool(f['finished_provisional'])),'m':min(90,max(f['minutes'] or 0,mins)),'ev':evs,'bon':bon})
 ev=next((e for e in b['events'] if e['id']==cur+1),None)
-json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel':DU,'lv':LV,'pred':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel2':DU,'lv':LV,'pred':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('OK',cur)
