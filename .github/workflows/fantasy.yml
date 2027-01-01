@@ -12,6 +12,7 @@ permissions:
   contents: write
 concurrency:
   group: fantasy-data
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   update:
     runs-on: ubuntu-latest
