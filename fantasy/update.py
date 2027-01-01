@@ -1,0 +1,78 @@
+# Собирает data.json для страницы «Фэнтези-дуэль». С --if-needed молчит, если матчей рядом нет.
+import json,subprocess,sys,datetime
+from concurrent.futures import ThreadPoolExecutor
+B='https://fantasy.premierleague.com/api/'
+def g(p):
+    for _ in range(3):
+        r=subprocess.run(['curl','-sS','-m','30',B+p],capture_output=True,text=True)
+        try: return json.loads(r.stdout)
+        except Exception: pass
+    raise SystemExit('fail '+p)
+ME=2953071
+now=datetime.datetime.now(datetime.timezone.utc)
+if '--if-needed' in sys.argv and (now.hour+5)%24 not in(9,10,11):
+    ks=[f['kickoff_time'] for f in g('fixtures/') if f['kickoff_time']]
+    if not any(0<=(now-datetime.datetime.fromisoformat(k.replace('Z','+00:00'))).total_seconds()<4*3600 for k in ks):
+        print('SKIP');raise SystemExit
+if '--check-live' in sys.argv: # 0, если матч идёт прямо сейчас
+    raise SystemExit(0 if any(f['started'] and not f['finished_provisional'] for f in g('fixtures/')) else 1)
+b=g('bootstrap-static/'); cur=next(e['id'] for e in b['events'] if e['is_current'])
+me=g(f'entry/{ME}/')
+L=[l for l in me['leagues']['classic'] if l['league_type']=='x' and (l.get('rank_count') or 999999)<=50]
+leagues=[];ids={}
+for l in L:
+    s=g(f"leagues-classic/{l['id']}/standings/")['standings']['results']
+    leagues.append({'id':l['id'],'name':l['name'],'e':[x['entry'] for x in s]})
+    for x in s: ids[x['entry']]=x['entry_name']
+gws=[cur-1,cur] if cur>1 else [cur]
+live={w:{x['id']:x['stats'] for x in g(f'event/{w}/live/')['elements']} for w in gws}
+fx={w:g(f'fixtures/?event={w}') for w in gws+[w for w in(cur+1,cur+2,cur+3) if w<=38]}
+def team(i):
+    h=g(f'entry/{i}/history/'); P={}
+    for w in gws:
+        p=g(f'entry/{i}/event/{w}/picks/')
+        P[w]={'chip':p.get('active_chip'),'cost':p['entry_history']['event_transfers_cost'],'p':[[x['element'],x['multiplier'],int(x['is_captain']),int(x['is_vice_captain'])] for x in p['picks']]} if 'picks' in p else None
+    tr={w:[[],[]] for w in gws}
+    for x in reversed(g(f'entry/{i}/transfers/')):
+        if x['event'] in tr:
+            I,O=tr[x['event']];a,o=x['element_in'],x['element_out']
+            I.remove(o) if o in I else O.append(o)
+            O.remove(a) if a in O else I.append(a)
+    return i,{'tr':tr,'n':ids[i],'h':[[x['event'],x['points'],x['total_points'],x['overall_rank'],x['points_on_bench'],x['event_transfers_cost']] for x in h['current']],'chips':[[c['name'],c['event']] for c in h['chips']],'picks':P}
+with ThreadPoolExecutor(6) as ex: T=dict(ex.map(team,ids))
+EL={p['id']:p for p in b['elements']}
+# что было бы: лучший капитан и лучшая одиннадцать по каждому завершённому туру
+W=[]
+done=max([e['id'] for e in b['events'] if e['finished']],default=0)
+def week(w):
+    k=g(f'entry/{ME}/event/{w}/picks/')
+    if 'picks' not in k: return None
+    L={x['id']:x['stats']['total_points'] for x in g(f'event/{w}/live/')['elements']}
+    P=[(p['element'],p['multiplier'],L.get(p['element'],0)) for p in k['picks']]
+    on=[p for p in P if p[1]];cap=max(on,key=lambda p:p[1]);best=max(on,key=lambda p:p[2])
+    by={t:sorted([p[2] for p in P if EL[p[0]]['element_type']==t],reverse=True) for t in(1,2,3,4)}
+    opt=max(by[1][0]+sum(by[2][:d])+sum(by[3][:m])+sum(by[4][:10-d-m]) for d in range(3,6) for m in range(2,6) if 1<=10-d-m<=3)
+    act=sum(p[2] for p in on);N=lambda i:EL[i]['web_name']
+    return {'g':w,'cap':N(cap[0]),'cp':cap[2],'best':N(best[0]),'bp':best[2],'cl':(cap[1]-1)*(best[2]-cap[2]),'bl':max(0,opt-act) if len(on)<=11 else 0}
+with ThreadPoolExecutor(6) as ex: W=[x for x in ex.map(week,range(1,done+1)) if x]
+# состав к следующему туру, цены продажи и рынок (Free Hit откатывается)
+mc=dict((c[1],c[0]) for c in T[ME]['chips']);base=cur-1 if mc.get(cur)=='freehit' else cur
+k=g(f'entry/{ME}/event/{base}/picks/');buy={}
+for x in reversed(g(f'entry/{ME}/transfers/')):
+    if mc.get(x['event'])!='freehit' and x['event']<=cur: buy[x['element_in']]=x['element_in_cost']
+def sell(i):
+    n=EL[i]['now_cost'];c=buy.get(i,n-EL[i]['cost_change_start']);return c+(n-c)//2 if n>c else n
+squad=[[p['element'],sell(p['element'])] for p in k['picks']]
+market=[p['id'] for t in(1,2,3,4) for p in sorted([p for p in b['elements'] if p['element_type']==t and p['status']=='a' and p['can_transact'] and p['minutes']>=36*done],key=lambda p:-.6*float(p['points_per_game'])-.4*float(p['form']))[:30]]
+chips=[[c['name'],c['start_event'],c['stop_event'],c['number']] for c in b['chips']]
+used={p[0] for t in T.values() for w in gws if t['picks'][w] for p in t['picks'][w]['p']}|{i for t in T.values() for w in gws for s in t['tr'][w] for i in s}|set(market)|{i for i,_ in squad}
+tm={t['id']:t['short_name'] for t in b['teams']}
+def opp(tid,w): return [[tm[f['team_a'] if f['team_h']==tid else f['team_h']],int(f['team_h']==tid),f['team_h_difficulty'] if f['team_h']==tid else f['team_a_difficulty'],f['kickoff_time'],int(bool(f['started'])),int(bool(f['finished_provisional']))] for f in fx[w] if tid in(f['team_h'],f['team_a'])]
+K=['minutes','goals_scored','assists','clean_sheets','saves','bonus','defensive_contribution','yellow_cards','red_cards']
+pl={}
+for p in b['elements']:
+    if p['id'] in used:
+        pl[p['id']]={'n':p['web_name'],'t':tm[p['team']],'pos':p['element_type'],'f':p['form'],'ep':p['ep_this'],'pg':p['points_per_game'],'ch':p['chance_of_playing_next_round'],'c':p['now_cost'],'own':p['selected_by_percent'],'st':p['status'],'news':p['news'],'fx':{w:opp(p['team'],w) for w in fx},'pts':{w:live[w].get(p['id'],{}).get('total_points',0) for w in gws},'s':{w:[live[w].get(p['id'],{}).get(k,0) for k in K] for w in gws}}
+ev=next((e for e in b['events'] if e['id']==cur+1),None)
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+print('OK',cur)

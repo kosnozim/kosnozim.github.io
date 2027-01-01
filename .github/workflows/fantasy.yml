@@ -1,0 +1,47 @@
+# Обновляет данные страницы /fantasy/. Во время матчей пишет раз в минуту в ветку fantasy-data.
+name: fantasy-data
+on:
+  schedule:
+    - cron: '7,22,37,52 11-23 * * *'
+    - cron: '20 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['fantasy/update.py', '.github/workflows/fantasy.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fantasy-data
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/out && cd /tmp/out
+          git init -q -b fantasy-data
+          git config user.name fantasy-bot
+          git config user.email fantasy-bot@users.noreply.github.com
+          gh auth setup-git
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          flag=""; [ "$GITHUB_EVENT_NAME" = schedule ] && flag="--if-needed"
+          end=$((SECONDS + 20000))
+          while :; do
+            res=$(python3 "$GITHUB_WORKSPACE/fantasy/update.py" $flag) || { echo "нет ответа FPL"; res=ERR; }
+            echo "$(date -u +%H:%M) $res"
+            case "$res" in
+              SKIP*) break;;
+              OK*)
+                git add data.json
+                if git rev-parse -q --verify HEAD >/dev/null; then git commit -q --amend -m data || true; else git commit -q -m data; fi
+                git push -q -f origin fantasy-data;;
+            esac
+            flag="--live"
+            python3 "$GITHUB_WORKSPACE/fantasy/update.py" --check-live || break
+            [ $SECONDS -lt $end ] || break
+            sleep 60
+          done

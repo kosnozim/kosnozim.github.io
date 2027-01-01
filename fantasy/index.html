@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Фэнтези-дуэль Kosnozim</title>
+<meta name="claude:search" content="Football fantasy duel board in Russian. Two squads face each other on an animated pitch, points fly to the scoreboard, differentials are ranked, a threat radar, lineup and transfer plan, rival transfer log, hindsight review, shareable gameweek image and a bar race of the season. Dark navy with beige, gold and burgundy. Also known as an FPL head-to-head tracker.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600&family=Golos+Text:wght@400;500;600&display=swap">
+<style>
+:root{--navy:#0e1830;--deep:#091021;--line:#33415f;--beige:#eee2cb;--dim:#b5ae9f;--gold:#c69a45;--wine:#8c2740;--brown:#5b3d2b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--navy);color:var(--beige);color-scheme:dark;font:16px/1.5 "Golos Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:Oswald,"Arial Narrow",sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,6vw,50px)}h2{font-size:clamp(26px,4vw,36px)}p{margin:6px 0 0;color:var(--dim)}
+.band{padding:28px max(4vw,16px)}.in{max-width:1080px;margin:auto}
+button,select{font:inherit;min-height:44px;color:var(--beige);background:var(--deep);border:1px solid var(--line);border-radius:6px;padding:0 14px;cursor:pointer}
+select{width:100%;font-size:16px;text-overflow:ellipsis}button[aria-pressed=true]{background:var(--beige);color:var(--deep)}
+.go{background:var(--gold);border-color:var(--gold);color:#14100a;font-weight:600}
+nav{display:flex;gap:18px;overflow-x:auto;margin-top:10px}nav a{flex:none;color:var(--beige);line-height:44px;text-underline-offset:5px;text-decoration-color:var(--gold)}
+:focus-visible{outline:3px solid var(--beige);outline-offset:2px}label{font-size:14px;color:var(--dim)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.ctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
+.duel{display:grid;gap:24px;margin-top:20px}@media(min-width:900px){.duel{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.score{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;background:var(--deep);padding:10px 14px;border-radius:10px 10px 0 0}
+.score span{overflow-wrap:anywhere;line-height:1.2}.score span:last-child{text-align:right}.score .num{font-size:34px;white-space:nowrap}
+.pitch{position:relative;background:repeating-linear-gradient(#1d4a3a 0 12.5%,#215141 12.5% 25%);border-radius:0 0 10px 10px;padding:10px 4px;overflow:hidden}
+.pitch>svg{position:absolute;inset:0;width:100%;height:100%}
+.row{position:relative;display:flex;justify-content:center;gap:2px;height:82px}.row+.row.me1{margin-top:18px}
+.pl{position:relative;flex:0 1 84px;min-height:0;padding:0;border:0;background:none;border-radius:6px;text-align:center;font-size:13px;line-height:1.15;animation:in .5s both cubic-bezier(.2,1.3,.5,1)}
+.pl svg{width:40px;height:38px;display:block;margin:0 auto}.pl b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 2px;background:#091021d9;border-radius:3px}
+.pl i{font-style:normal;position:absolute;left:calc(50% + 8px);top:-2px;min-width:24px;padding:3px 5px;border-radius:12px;background:var(--beige);color:var(--deep);font-weight:600}
+.pl i.f{background:var(--deep);color:var(--beige)}.pl em{font-style:normal;position:absolute;right:calc(50% + 10px);top:-2px;width:21px;height:21px;line-height:21px;border-radius:50%;background:var(--gold);color:#14100a;font-weight:600}
+.same svg,.same b{opacity:.5}@keyframes in{from{opacity:0;transform:translateY(var(--y)) scale(.5)}}
+.bench{display:flex;justify-content:center;background:var(--brown);margin-top:8px;padding:8px 4px;border-radius:8px}.bench .pl{height:72px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}#info{min-height:76px;background:var(--deep);border-radius:8px;padding:12px 14px;margin-top:10px}#info b{font-weight:600}
+.df{display:grid;grid-template-columns:7.5em 1fr 3.2em;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.df small{display:block;font-size:13px;color:var(--dim)}.tr{height:16px;position:relative;background:linear-gradient(var(--dim),var(--dim)) 50%/1px 100% no-repeat}.tr u{position:absolute;height:100%;transition:width .5s}.df .num{text-align:right;font-size:20px}
+</style>
+<section class="band"><div class="in"><h1 id="head">Загружаю составы…</h1><p id="sub"></p><nav><a href="#duel">Дуэль</a><a href="#radar">Радар</a><a href="#plan">План на тур</a><a href="#spy">Трансферы</a><a href="#whatif">А если бы</a><a href="#card">Карточка</a><a href="#season">Гонка</a></nav>
+<div class="ctl"><div><label for="lg">Мини-лига</label><select id="lg"></select></div><div><label for="rv">Соперник</label><select id="rv"></select></div></div>
+<div class="duel" id="duel"><div>
+<div class="tools"><button id="g0"></button><button id="g1"></button><button id="play" class="go">Разыграть тур</button></div>
+<div class="score"><span id="n1"></span><div class="num" id="sc"></div><span id="n2"></span></div>
+<div class="pitch" id="pitch"></div><div class="bench" id="bench"></div>
+<div id="info" aria-live="polite">Нажмите на игрока, чтобы увидеть его матч и статистику.</div></div>
+<div><h2>Кто решает дуэль</h2><p id="dn"></p><div id="diff" style="margin-top:12px"></div></div></div>
+</div></section>
+<style>
+#race{position:relative;margin-top:18px}.rr{position:absolute;inset:0 0 auto;height:34px;transition:transform .55s ease;display:grid;grid-template-columns:minmax(0,1fr) 3.4em;gap:8px;align-items:center}
+.rr div{position:relative;height:28px;line-height:28px}.rr u{position:absolute;inset:0 auto 0 0;background:var(--brown);border-radius:0 4px 4px 0;transition:width .55s linear}.rr span{position:relative;padding-left:10px;white-space:nowrap}
+.rr.m u{background:var(--gold)}.rr.m span{color:#14100a;font-weight:600}.rr.r u{background:var(--wine)}.rr .num{font-size:18px;text-align:right}
+input[type=range]{flex:1 1 160px;height:44px;accent-color:var(--gold)}#gw{font-size:26px;min-width:4.2em;align-self:center}
+</style>
+<section class="band" id="radar" style="background:var(--deep)"><div class="in"><h2>Радар угроз</h2><p id="ran"></p><div id="rad" class="list"></div><p id="eo" style="margin-top:16px"></p></div></section>
+<section class="band" id="plan"><div class="in"><h2 id="pt">План на тур</h2><p id="pn"></p><div class="two"><div><h3>Состав</h3><div id="xi" class="list"></div></div><div><h3>Варианты трансфера</h3><div id="tr" class="list"></div></div></div><p style="font-size:14px;margin-top:14px">Оценка: средние очки за матч (60%) и форма (40%) с поправкой на силу соперника, поле и шанс сыграть. Выигрыш от трансфера: прибавка к лучшему старту за три тура. Ротацию и пресс-конференции она не видит. Без свободного трансфера обмен стоит 4 очка.</p></div></section>
+<section class="band" id="spy" style="background:var(--brown)"><div class="in"><h2>Шпион трансферов</h2><p id="sn"></p><div id="sp" class="list"></div></div></section>
+<section class="band" id="whatif"><div class="in"><h2 id="wh"></h2><p id="wn"></p><div id="wl" class="list"></div></div></section>
+<section class="band" id="card" style="background:var(--deep)"><div class="in"><h2>Карточка тура для чата</h2><p>Меняется вместе с мини-лигой наверху. На телефоне удерживайте картинку, чтобы сохранить.</p><img id="ci" alt="" style="display:block;width:min(100%,440px);margin-top:16px;border-radius:8px"><div class="tools"><button id="dl" class="go" hidden>Скачать картинку</button></div></div></section>
+<style>
+h3{font:600 18px/1.3 "Golos Text",sans-serif;margin:18px 0 0}.two{display:grid;gap:12px 40px}@media(min-width:800px){.two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.list{margin-top:10px}.li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 0;border-top:1px solid #ffffff26}.li small{display:block;font-size:14px;color:#cfc6b4}.li .num{font-size:22px;text-align:right}.li b{font-weight:600}
+.wb{display:flex;height:12px;grid-column:1/-1}.wb u{background:var(--gold)}.wb u+u{background:#b53a57}
+</style>
+<section class="band" id="season"><div class="in"><h2>Гонка сезона</h2><p id="rn"></p>
+<div class="tools"><button id="rp" class="go">Запустить гонку</button><input id="rs" type="range" min="1" aria-label="Тур"><div class="num" id="gw"></div></div><div id="race"></div>
+<p id="at" style="margin-top:22px;font-size:14px"></p></div></section>
+<script type="module">{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,wait=t=>new Promise(r=>setTimeout(r,t));
+const KIT={ARS:['#d5202c','#fff'],AVL:['#7a1f3d','#9fc9ec'],BOU:['#c4202b','#181818'],BRE:['#e03a3a','#fff'],BHA:['#1560bd','#fff'],CHE:['#1b46b0','#1b46b0'],COV:['#8cc8ee','#8cc8ee'],CRY:['#1c4fa0','#c8313e'],EVE:['#21409a','#21409a'],FUL:['#f4f4f4','#222'],HUL:['#f0982c','#1b1b1b'],IPS:['#2a5cc0','#fff'],LEE:['#f6f6f6','#f6f6f6'],LIV:['#bb1e2d','#bb1e2d'],MCI:['#86bfe8','#86bfe8'],MUN:['#cf2030','#cf2030'],NEW:['#1a1a1a','#fff'],NFO:['#d01f2c','#d01f2c'],SUN:['#df2733','#fff'],TOT:['#f4f4f4','#1a2748']};
+const shirt=t=>{const[a,b]=KIT[t]||['#a9a294','#5b3d2b'];return`<svg viewBox="0 0 40 38" aria-hidden="true"><path fill="${b}" d="M12 4 2 11l5 9 5-3zM28 4l10 7-5 9-5-3z"/><path fill="${a}" d="M12 4c4 4 12 4 16 0l1 31c-5 2-13 2-18 0z"/><path fill="#0003" d="M22 7c2 0 5-1 6-3l1 31c-2 1-4 1-6 1z"/><path fill="none" stroke="#0006" d="M12 4c4 4 12 4 16 0"/></svg>`};
+const pl=(n,a,b,c)=>{n=Math.abs(n);return n%10==1&&n%100!=11?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c},och=n=>n+' '+pl(n,'очко','очка','очков');
+const fm=x=>Number.isInteger(x)?''+x:x.toFixed(1).replace('.',',');
+let D,S={};try{S=JSON.parse(localStorage.duel||'{}')}catch{}
+const save=()=>{try{localStorage.duel=JSON.stringify(S)}catch{}};
+const T=i=>D.teams[i],val=(id,g)=>{const p=D.pl[id],f=p.fx[g]||[],st=f.some(x=>x[4]);return{v:st||g<D.cur?p.pts[g]:f.length?+p.ep||0:0,f:!st&&g==D.cur&&f.length>0}};
+const sum=(t,g)=>{const k=T(t).picks[g];return k?k.p.reduce((s,p)=>s+p[1]*val(p[0],g).v,0)-k.cost:0};
+const real=(t,g)=>{const k=T(t).picks[g];return k?k.p.reduce((s,p)=>s+p[1]*D.pl[p[0]].pts[g],0)-k.cost:0};
+// season total at a gameweek; the running one is counted from live points
+const tot=(t,g)=>{const h=T(t).h;if(g==D.cur)return tot(t,g-1)+real(t,g);const r=h.filter(x=>x[0]<=g).pop();return r?r[2]:0};
+const r1=x=>Math.round(x*10)/10;
+let run=0;
+function card(p,g,o,y,k){const q=D.pl[p[0]],v=val(p[0],g),m=p[1]||1,same=o&&o.p.some(x=>x[0]==p[0]&&x[1]==p[1]);return`<button class="pl${same?' same':''}" data-p="${+p[0]}" style="--y:${y}px;animation-delay:${k*35}ms">${shirt(q.t)}${p[2]?`<em>${p[1]==3?'3':'К'}</em>`:''}<i class="${v.f?'f':''}">${fm(r1(v.v*m))}</i><b>${esc(q.n)}</b></button>`}
+function draw(){run++;const g=S.g,A=T(D.me).picks[g],B=T(S.r).picks[g];
+ for(const[i,w]of D.gws.entries()){const b=$('g'+i);b.textContent='Тур '+w;b.setAttribute('aria-pressed',w==g)}
+ const rows=(k,o,y)=>!k?[]:[1,2,3,4].map(t=>k.p.slice(0,11).filter(p=>D.pl[p[0]].pos==t).map((p,i)=>card(p,g,o,y,t*3+i)).join(''));
+ $('pitch').innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" stroke="#eee2cb66"><g vector-effect="non-scaling-stroke"><path vector-effect="non-scaling-stroke" d="M2 1h96v98H2zM2 50h96M25 1v11h50V1M25 99V88h50v11"/><ellipse vector-effect="non-scaling-stroke" cx="50" cy="50" rx="15" ry="8"/></g></svg>`+(B?rows(B,A,-120).map(r=>`<div class="row">${r}</div>`).join(''):'<p style="position:relative;text-align:center;padding:60px 0">Состав соперника в этом туре недоступен</p>')+rows(A,B,120).reverse().map((r,i)=>`<div class="row${i?'':' me1'}">${r}</div>`).join('');
+ $('bench').innerHTML=A?A.p.slice(11).map((p,i)=>card(p,g,null,40,16+i)).join(''):'';
+ $('n1').textContent=T(D.me).n+' (внизу)';$('n2').textContent=T(S.r).n+' (вверху)';
+ const a=sum(D.me,g),b=sum(S.r,g);$('sc').textContent=fm(r1(a))+' : '+fm(r1(b));
+ const live=g==D.cur&&document.querySelector('#pitch i.f');
+ const d=tot(D.me,D.cur)-tot(S.r,D.cur),n=T(S.r).n;
+ $('head').textContent=d<0?`До ${n} ${och(-d)}`:d?`Отрыв от ${n}: ${och(d)}`:`Поровну с ${n}`;
+ const rk=D.L.e.map(t=>tot(t,D.cur)).filter(x=>x>tot(D.me,D.cur)).length+1;
+ $('sub').textContent=`Вы на ${rk}-м месте из ${D.L.e.length} в лиге ${D.L.name}.`;
+ const ids=new Set([...(A?.p||[]),...(B?.p||[])].map(p=>p[0])),m=(k,i)=>k?.p.find(p=>p[0]==i)?.[1]||0;
+ const ds=[...ids].map(i=>({i,w:m(A,i)-m(B,i),v:val(i,g)})).filter(x=>x.w).map(x=>({...x,d:r1(x.w*x.v.v)})).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,11),mx=Math.max(1,...ds.map(x=>Math.abs(x.d)));
+ $('dn').textContent=(live?'Тёмные значки: прогноз FPL на матчи, которые ещё не начались. ':'')+'Золото вправо работает на вас, бордо влево на соперника. Общие игроки приглушены.';
+ $('diff').innerHTML=ds.map(x=>{const q=D.pl[x.i],w=Math.abs(x.d)/mx*50;return`<div class="df"><div>${esc(q.n)}<small>${x.w>0?(m(B,x.i)?'ваш капитан':'только у вас'):(m(A,x.i)?'его капитан':'только у него')}</small></div><div class="tr"><u style="width:${w}%;${x.d<0?'right:50%;background:#b53a57':'left:50%;background:var(--gold)'}"></u></div><div class="num">${x.d>0?'+':x.d<0?'−':''}${fm(Math.abs(x.d))}</div></div>`}).join('')||'<p>Составы совпадают полностью.</p>';
+ extra();save()}
+async function play(){draw();if(still)return;const me=run,g=S.g,c=[...document.querySelectorAll('#pitch .pl')],half=document.querySelector('.me1').offsetTop,s=[0,0],out=()=>$('sc').textContent=fm(r1(s[0]))+' : '+fm(r1(s[1]));
+ const ko=e=>D.pl[e.dataset.p].fx[g]?.[0]?.[3]||'z';c.forEach(e=>{e.style.animation='none';e.querySelector('i').style.opacity=0});out();await wait(350);
+ c.sort((a,b)=>ko(a)<ko(b)?-1:ko(a)>ko(b)?1:0);const to=$('sc').getBoundingClientRect();
+ for(const e of c){if(run!=me)return;const mine=e.parentNode.offsetTop>=half?0:1,t=mine?S.r:D.me,p=T(t).picks[g].p.find(x=>x[0]==e.dataset.p),v=val(p[0],g).v*p[1],i=e.querySelector('i');i.style.opacity=1;
+  e.animate([{transform:'none'},{transform:`translateY(-10px) scale(${v>=8?1.35:1.12})`},{transform:'none'}],{duration:420});
+  const q=i.getBoundingClientRect(),z=$('sc').getBoundingClientRect(),f=i.cloneNode(true);f.style.cssText=`position:fixed;left:${q.left}px;top:${q.top}px;z-index:9;padding:3px 6px;border-radius:12px;background:#c69a45;color:#14100a;font-weight:600;font-style:normal;pointer-events:none`;document.body.append(f);
+  f.animate([{transform:'none'},{transform:`translate(${z.left+(mine?z.width*.75:z.width*.2)-q.left}px,${z.top-q.top}px)`,opacity:.3}],{duration:430,easing:'ease-in'}).onfinish=()=>f.remove();
+  await wait(290);if(run!=me)return;s[mine]+=v;out()}
+ await wait(200);if(run==me)$('sc').textContent=fm(r1(sum(D.me,g)))+' : '+fm(r1(sum(S.r,g)))}
+function info(id){const q=D.pl[id],g=S.g,s=q.s[g],N=['мин','гол','ассист','сухой матч','сейв','бонус','защ. действия','ЖК','КК'];
+ const f=(q.fx[g]||[]).map(x=>`${x[1]?'дома':'в гостях'} с ${x[0]}, ${new Date(x[3]).toLocaleString('ru-RU',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`).join('; ')||'матча нет',nx=(q.fx[D.cur+1]||[]).map(x=>x[0]+(x[1]?' (д)':' (г)')).join(', ');
+ $('info').innerHTML=`<b>${esc(q.n)}</b>, ${esc(q.t)}: ${esc(f)}.<br>${s[0]?s.map((v,i)=>v?`${N[i]} ${+v}`:'').filter(Boolean).join(' · '):'Ещё не играл в этом туре'}<p>Форма ${esc(q.f)}, владеют ${esc(q.own)}%${nx?`, дальше ${esc(nx)}`:''}${q.news?'. '+esc(q.news):''}</p>`}
+
+const CH={wildcard:'Wildcard',freehit:'Free Hit',bboost:'Bench Boost','3xc':'Triple Captain'},li=(a,b,n,x='')=>`<div class="li"><div><b>${a}</b><small>${b}</small></div><div class="num">${n}</div>${x}</div>`,nm=i=>esc(D.pl[i].n),sg=x=>(x>0?'+':x<0?'−':'')+fm(Math.abs(x));
+const fxs=(i,n=3)=>{const o=[];for(let g=D.cur+1;g<=Math.min(38,D.cur+n);g++)o.push((D.pl[i].fx[g]||[]).map(x=>x[0]+(x[1]?' (д)':' (г)')).join('+')||'нет матча');return o.join(', ')};
+// фишки, доступные к следующему туру
+const left=t=>{const g=Math.min(38,D.cur+1);return D.chips.filter(c=>c[1]<=g&&g<=c[2]&&T(t).chips.filter(u=>u[0]==c[0]&&u[1]>=c[1]&&u[1]<=c[2]).length<c[3]).map(c=>CH[c[0]]||c[0])};
+function extra(){const c=D.cur,A=T(D.me).picks[c],w=(k,i)=>k?.p.find(p=>p[0]==i)?.[1]||0,my=tot(D.me,c),f=D.done,base=Math.max(0,f-5),pace=t=>tot(t,f)-tot(t,base);
+ // радар
+ const near=D.L.e.filter(t=>t!=D.me).map(t=>{const B=T(t).picks[c],d=(B?.p||[]).map(p=>({i:p[0],d:(p[1]-w(A,p[0]))*val(p[0],c).v})).sort((a,b)=>b.d-a.d)[0];return{t,gap:my-tot(t,c),p:pace(t)-pace(D.me),d}}).sort((a,b)=>Math.abs(a.gap)-Math.abs(b.gap)).slice(0,6).sort((a,b)=>a.gap-b.gap);
+ $('ran').textContent=`Ближайшие соперники в лиге. Темп: очки за туры ${base+1}–${f} по сравнению с вами.`;
+ $('rad').innerHTML=near.map(x=>{const n=x.gap>0&&x.p>0?Math.ceil(x.gap/(x.p/(f-base))):0;return li(esc(T(x.t).n),`Темп ${sg(x.p)}${n?`, при таком темпе догонит за ${n} ${pl(n,'тур','тура','туров')}`:x.gap<0?(x.p<0?', вы его догоняете':', уходит вперёд'):x.p<0?', отстаёт':''}.${x.d?.d>0?` Опаснее всего ${nm(x.d.i)}.`:''}`,x.gap>0?'+'+x.gap:x.gap<0?'−'+-x.gap:'0')}).join('');
+ const cnt={},N=D.L.e.filter(t=>T(t).picks[c]).length;for(const t of D.L.e)if(t!=D.me)for(const p of T(t).picks[c]?.p||[])if(p[1]&&!w(A,p[0]))cnt[p[0]]=(cnt[p[0]]||0)+p[1];
+ const eo=Object.entries(cnt).sort((a,b)=>b[1]*val(b[0],c).v-a[1]*val(a[0],c).v).slice(0,3);$('eo').innerHTML=eo.length?'Чьи голы ударят по вам сильнее всего, раз их нет в вашем старте: '+eo.map(([i])=>{const n=D.L.e.filter(t=>t!=D.me&&w(T(t).picks[c],+i)).length;return`<b style="color:var(--beige)">${nm(i)}</b> (у ${n} из ${N-1})`}).join(', ')+'.':'';
+ // план
+ const g=c+1,pj=(i,g)=>{const q=D.pl[i];return(.6*q.pg+.4*q.f)*(g==c+1?(q.ch??100)/100:1)*(q.fx[g]||[]).reduce((s,x)=>s+[0,1.25,1.15,1,.85,.7][x[2]]*(x[1]?1.05:.95),0)},en=i=>r1(pj(i,c+1)),e3=i=>[1,2,3].reduce((s,n)=>s+(c+n<39?pj(i,c+n):0),0),sq=D.squad.map(x=>x[0]),by=t=>sq.filter(i=>D.pl[i].pos==t).sort((a,b)=>en(b)-en(a));let best=null;
+ const P=[0,by(1),by(2),by(3),by(4)];for(let d=3;d<6;d++)for(let m=2;m<6;m++){const a=10-d-m;if(a<1||a>3)continue;const x=[P[1][0],...P[2].slice(0,d),...P[3].slice(0,m),...P[4].slice(0,a)],s=x.reduce((q,i)=>q+en(i),0);if(!best||s>best.s)best={x,s,f:`${d}-${m}-${a}`}}
+ const cap=[...best.x].sort((a,b)=>en(b)-en(a)),bn=sq.filter(i=>!best.x.includes(i)).sort((a,b)=>(D.pl[a].pos==1)-(D.pl[b].pos==1)||en(b)-en(a)),R=new Set((T(S.r).picks[c]?.p||[]).map(p=>p[0]));
+ $('pt').textContent='План на тур '+g;$('pn').textContent=(D.next?`Дедлайн ${new Date(D.next).toLocaleString('ru-RU',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})}. `:'')+`Фишки к этому туру: ${left(D.me).join(', ')||'нет'}. В банке £${fm(D.bank/10)} млн.`;
+ $('xi').innerHTML=li('Капитан '+nm(cap[0]),`${esc(fxs(cap[0],1))}. ${R.has(cap[0])?'Есть и у соперника.':'У соперника его нет: шанс оторваться.'} Вице: ${nm(cap[1])}`,fm(en(cap[0])))+[['Вратарь',1],['Защита',2],['Полузащита',3],['Атака',4]].map(([n,t])=>{const x=best.x.filter(i=>D.pl[i].pos==t);return li(n,x.map(i=>`${nm(i)} ${fm(en(i))}`).join(', '),'')}).join('')+li('Скамейка',bn.map(i=>`${nm(i)} ${fm(en(i))}`).join(', '),'')+li('Схема '+best.f,'Оценка с капитаном',fm(r1(best.s+en(cap[0]))));
+ const xi=(ids,n)=>{const v=[0,1,2,3,4].map(t=>ids.filter(i=>D.pl[i].pos==t).map(i=>pj(i,n)).sort((a,b)=>b-a)),z=(t,k)=>v[t].slice(0,k).reduce((a,b)=>a+b,0);let m=0;for(let d=3;d<6;d++)for(let k=2;k<6;k++){const a=10-d-k;if(a>0&&a<4)m=Math.max(m,z(1,1)+z(2,d)+z(3,k)+z(4,a))}return m},x3=ids=>[1,2,3].reduce((s,n)=>s+(c+n<39?xi(ids,c+n):0),0),x0=x3(sq);
+ const club={};for(const i of sq)club[D.pl[i].t]=(club[D.pl[i].t]||0)+1;const o=[];
+ for(const[i,s]of D.squad)for(const k of D.market){const a=D.pl[i],b=D.pl[k];if(a.pos!=b.pos||sq.includes(k)||b.c>s+D.bank||(club[b.t]||0)-(a.t==b.t)>=3)continue;if(e3(k)>e3(i))o.push({i,k,d:r1(x3(sq.map(y=>y==i?k:y))-x0)})}
+ const sI={},sK={};const pick=o.filter(x=>x.d>0).sort((a,b)=>b.d-a.d).filter(x=>{if((sI[x.i]||0)>1||sK[x.k])return 0;sI[x.i]=(sI[x.i]||0)+1;sK[x.k]=1;return 1}).slice(0,5);
+ $('tr').innerHTML=pick.map(x=>li(`${nm(x.i)} → ${nm(x.k)}`,`£${fm(D.pl[x.k].c/10)} млн. ${esc(fxs(x.k))}. ${R.has(x.k)?`Закрывает игрока ${esc(T(S.r).n)}.`:`У ${esc(T(S.r).n)} его нет.`}`,sg(x.d))).join('')||'<p>В пределах бюджета обменов с выигрышем нет.</p>';
+ // шпион
+ $('sn').textContent=`Кого купили к туру ${c} и какие фишки останутся к туру ${g}. Будущие трансферы FPL открывает только после дедлайна.`;
+ $('sp').innerHTML=[...D.L.e].sort((a,b)=>tot(b,c)-tot(a,c)).filter(t=>t!=D.me).slice(0,10).map(t=>{const x=T(t),r=x.tr[c]||[[],[]],ch=x.picks[c]?.chip,l=left(t);return li(esc(x.n),`${r[0].length?`Купил: ${r[0].map(nm).join(', ')}. Продал: ${r[1].map(nm).join(', ')}.`:'Без трансферов.'}${ch?` Сыграл ${CH[ch]||esc(ch)}.`:''} Фишки: ${l.length==4?'все четыре':l.join(', ')||'нет'}`,x.picks[c]?.cost?'−'+x.picks[c].cost:'')}).join('');
+ // а если бы
+ const cl=D.what.reduce((s,x)=>s+x.cl,0),bl=D.what.reduce((s,x)=>s+x.bl,0),W=[...D.what].sort((a,b)=>b.cl+b.bl-a.cl-a.bl).slice(0,6),mx=W[0]?W[0].cl+W[0].bl:1;
+ $('wh').textContent=`А если бы: мимо прошло ${och(cl+bl)}`;$('wn').textContent=`На капитанах ${cl} (золото), на скамейке ${bl} (бордо). Это идеал задним числом, его не берёт никто. Худшие туры:`;
+ $('wl').innerHTML=W.map(x=>li('Тур '+x.g,x.cl?`Капитан ${esc(x.cap)} ${x.cp}, а лучшим был ${esc(x.best)} ${x.bp}`:'Капитан выбран идеально','−'+(x.cl+x.bl),`<div class="wb"><u style="width:${x.cl/mx*100}%"></u><u style="width:${x.bl/mx*100}%"></u></div>`)).join('');
+ shot()}
+let cv;
+async function shot(){const g=D.done,me=run;await Promise.all([document.fonts.load('600 60px Oswald','Тур Ab1'),document.fonts.load('500 30px "Golos Text"','Тур Ab1')]).catch(()=>{});if(me!=run||!D.gws.includes(g))return;
+ const R=D.L.e.filter(t=>T(t).picks[g]).map(t=>{const k=T(t).picks[g],c=k.p.find(p=>p[1]>1);return{t,n:T(t).n,p:real(t,g),c:c?c[1]*D.pl[c[0]].pts[g]:0,cn:c?D.pl[c[0]].n:'',b:k.p.filter(p=>!p[1]).reduce((s,p)=>s+D.pl[p[0]].pts[g],0)}}).sort((a,b)=>b.p-a.p);if(!R.length)return;
+ cv=document.createElement('canvas');cv.width=1080;cv.height=1350;const x=cv.getContext('2d'),tx=(s,X,Y,f,c,al='left',mw=900)=>{x.font=f;x.fillStyle=c;x.textAlign=al;x.fillText(s,X,Y,mw)},O='600 ',G='500 30px "Golos Text",sans-serif',OS='px Oswald,sans-serif';
+ x.fillStyle='#0e1830';x.fillRect(0,0,1080,1350);x.fillStyle='#8c2740';x.fillRect(0,0,1080,470);x.save();x.beginPath();x.rect(0,0,1080,470);x.clip();x.strokeStyle='#ffffff22';x.lineWidth=5;x.beginPath();x.arc(1080,235,260,0,7);x.moveTo(1080,0);x.arc(1080,235,8,0,7);x.stroke();x.restore();
+ tx(`${D.L.name}, тур ${g}`,70,95,'500 36px "Golos Text",sans-serif','#eee2cb');tx(R[0].n,70,225,O+96+OS,'#fff','left',760);tx('выиграл тур',70,290,'500 38px "Golos Text",sans-serif','#eee2cb');tx(och(R[0].p),70,420,O+104+OS,'#e0b55f');
+ const bc=[...R].sort((a,b)=>b.c-a.c)[0],bb=[...R].sort((a,b)=>b.b-a.b)[0],lo=R.at(-1);
+ [['Лучший капитан',bc.n,`${bc.cn}, ${och(bc.c)}`],['Забыл на скамейке',bb.n,och(bb.b)],['Не его неделя',lo.n,och(lo.p)]].forEach((r,i)=>{const y=540+i*112;tx(r[0],70,y,G,'#b5ae9f');tx(r[1],70,y+50,O+44+OS,'#eee2cb','left',480);tx(r[2],1010,y+50,O+44+OS,'#e0b55f','right',440);x.fillStyle='#33415f';x.fillRect(70,y+72,940,2)});
+ x.fillStyle='#091021';x.fillRect(0,880,1080,470);tx('Таблица лиги',70,945,O+40+OS,'#eee2cb');
+ [...D.L.e].map(t=>[t,tot(t,g)]).sort((a,b)=>b[1]-a[1]).slice(0,5).forEach(([t,v],i)=>{const y=1018+i*68;if(t==D.me){x.fillStyle='#c69a45';x.fillRect(50,y-46,980,62)}const c=t==D.me?'#14100a':'#eee2cb';tx(`${i+1}.  ${T(t).n}`,70,y,'500 36px "Golos Text",sans-serif',c,'left',700);tx(v,1010,y,O+40+OS,c,'right')});
+ $('ci').src=cv.toDataURL('image/png');$('ci').alt=`Итоги тура ${g} в лиге ${D.L.name}: победил ${R[0].n}, ${och(R[0].p)}`}
+self.claude?.use?.('downloads').then(d=>{if(!d)return;$('dl').hidden=false;$('dl').onclick=()=>cv?.toBlob(async b=>{try{await d.save({filename:`fantasy-tur-${D.done}.png`,data:b})}catch{}})});
+let rows,tm;
+function race(g){$('rs').value=g;$('gw').textContent='Тур '+g;const o=D.L.e.map(t=>[t,tot(t,g)]).sort((a,b)=>b[1]-a[1]),mx=o[0][1]||1;
+ o.forEach(([t,v],i)=>{const e=rows[t];e.style.transform=`translateY(${Math.min(i,11)*38}px)`;e.style.opacity=i<11?1:0;e.querySelector('u').style.width=v/mx*100+'%';e.lastChild.textContent=v;e.className='rr'+(t==D.me?' m':t==S.r?' r':'')})}
+function raceInit(){clearInterval(tm);$('race').style.height=Math.min(11,D.L.e.length)*38+'px';$('race').innerHTML=D.L.e.map(t=>`<div class="rr" data-t="${+t}"><div><u></u><span>${esc(T(t).n)}</span></div><div class="num"></div></div>`).join('');rows={};for(const e of $('race').children)rows[e.dataset.t]=e;
+ $('rn').textContent=(D.L.e.length>11?'Первые 11 команд лиги. ':'')+'Золото: вы. Бордо: выбранный соперник.';race(D.cur)}
+function league(){D.L=D.leagues.find(l=>l.id==S.l)||D.leagues[0];S.l=D.L.id;const o=D.L.e.filter(t=>t!=D.me).sort((a,b)=>tot(b,D.cur)-tot(a,D.cur));
+ $('rv').innerHTML=o.map(t=>`<option value="${+t}">${esc(T(t).n)}</option>`).join('');if(!o.includes(+S.r))S.r=o[0];$('rv').value=S.r;draw();raceInit()}
+const WEB=location.hostname.endsWith('github.io'),RAW='https://raw.githubusercontent.com/kosnozim/kosnozim.github.io/fantasy-data/data.json';
+const get=async u=>{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;return r.json()};
+// на GitHub свежие данные лежат в отдельной ветке, рядом со страницей только запасная копия
+const load=async()=>{const a=await get('data.json').catch(()=>null),b=WEB?await get(RAW+'?t='+Math.floor(Date.now()/6e4)).catch(()=>null):null;const x=b&&(!a||b.at>a.at)?b:a;if(!x)throw 0;return x};
+const stamp=()=>$('at').textContent=`Данные FPL на ${new Date(D.at).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})}.${WEB?' Страница сама проверяет новые раз в минуту.':''} В идущем туре автозамены и предварительные бонусы не учтены.`;
+try{D=await load();
+ if(!D.gws.includes(S.g))S.g=D.cur;
+ $('lg').innerHTML=D.leagues.map(l=>`<option value="${+l.id}">${esc(l.name)}</option>`).join('');$('rs').max=D.cur;league();$('lg').value=S.l;
+ stamp();
+ $('lg').onchange=e=>{S.l=+e.target.value;league()};$('rv').onchange=e=>{S.r=+e.target.value;draw();race(+$('rs').value)};
+ D.gws.forEach((w,i)=>$('g'+i).onclick=()=>{S.g=w;draw()});$('play').onclick=play;
+ $('pitch').onclick=$('bench').onclick=e=>{const b=e.target.closest('.pl');if(b)info(b.dataset.p)};
+ $('rs').oninput=e=>{clearInterval(tm);race(+e.target.value)};
+ $('rp').onclick=()=>{clearInterval(tm);let g=1;race(g);tm=setInterval(()=>{if(++g>D.cur)return clearInterval(tm);race(g)},650)};
+ if(WEB){$('dl').hidden=false;$('dl').onclick=()=>{const a=document.createElement('a');a.href=cv.toDataURL();a.download=`fantasy-tur-${D.done}.png`;a.click()};
+  setInterval(async()=>{if(document.hidden)return;const x=await load().catch(()=>null);if(!x||x.at<=D.at)return;const c=D.cur;D=x;if(!D.gws.includes(S.g)||c!=x.cur)S.g=D.cur;$('rs').max=D.cur;league();stamp()},6e4)}
+}catch(e){console.error(e);$('head').textContent='Данные не загрузились';$('sub').textContent='Обновите страницу через минуту.'}
+}</script></body></html>
