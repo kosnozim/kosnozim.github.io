@@ -93,6 +93,20 @@ pl={}
 for p in b['elements']:
     if p['id'] in used:
         pl[p['id']]={'n':p['web_name'],'t':tm[p['team']],'pos':p['element_type'],'f':p['form'],'ep':p['ep_this'],'pg':p['points_per_game'],'ch':p['chance_of_playing_next_round'],'c':p['now_cost'],'own':p['selected_by_percent'],'st':p['status'],'news':p['news'],'fx':{w:opp(p['team'],w) for w in fx},'pts':{w:live[w].get(p['id'],{}).get('total_points',0) for w in gws},'s':{w:[live[w].get(p['id'],{}).get(k,0) for k in K] for w in gws}}
+# матчи текущего тура: счёт, минута, события, предварительные бонусы
+LV=[];nmv=lambda i:EL[i]['web_name']
+team_of={p['id']:p['team'] for p in b['elements']}
+for f in sorted(fx[cur],key=lambda f:(f['kickoff_time'] or 'z',f['id'])):
+    st={x['identifier']:x for x in f['stats']}
+    evs=[[k,sd,x['element'],nmv(x['element']),x['value']] for k in('goals_scored','own_goals','assists','penalties_missed','penalties_saved','red_cards') if k in st for sd in('h','a') for x in st[k][sd]]
+    bp=sorted([(x['value'],x['element']) for sd in('h','a') for x in st.get('bps',{}).get(sd,[])],reverse=True)
+    bon=[]
+    if f['started']:
+        for v,i in bp:
+            above=sum(1 for w,_ in bp if w>v)
+            if above<3: bon.append([i,nmv(i),3-above,v])
+    mins=max([live[cur].get(i,{}).get('minutes',0) for i,t in team_of.items() if t in(f['team_h'],f['team_a'])] or [0])
+    LV.append({'id':f['id'],'h':tm[f['team_h']],'a':tm[f['team_a']],'hs':f['team_h_score'],'as':f['team_a_score'],'ko':f['kickoff_time'],'st':int(bool(f['started'])),'fp':int(bool(f['finished_provisional'])),'m':min(90,max(f['minutes'] or 0,mins)),'ev':evs,'bon':bon})
 ev=next((e for e in b['events'] if e['id']==cur+1),None)
-json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel':DU,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel':DU,'lv':LV,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('OK',cur)
