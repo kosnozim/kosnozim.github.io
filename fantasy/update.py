@@ -77,8 +77,11 @@ def feed(w,ok=lambda i:True):
         if e and ok(x['id']): FM.update(ST.setdefault(str(e['code']),FM.new()),t['minutes'],t['starts'],float(t['expected_goals']),float(t['expected_assists']),t['total_points'],t['bps'],t['saves'],t['defensive_contribution'])
 sl=sorted(float(e['selected_by_percent']) for e in b['elements'])
 import bisect
+SUP={};SP={};import math
+# правки по новостям: действуют, пока не завершён следующий тур
+NEWS={x['id']:x for x in json.load(open(os.path.join(HERE,'news.json'))) if x['after']==done}
 def forecast(w):
-    o={}
+    o={};sp=SP.setdefault(w,{})
     for i,e in EL.items():
         S=ST.get(str(e['code']));y=0.
         ch=e['chance_of_playing_this_round'] if w==cur else e['chance_of_playing_next_round'] if w==cur+1 else 0 if e['status']=='u' else None
@@ -89,7 +92,14 @@ def forecast(w):
                 hm=int(f['team_h']==e['team']);l=goals(f['team_h'],f['team_a']);lf,la=l if hm else l[::-1]
                 v=FM.feats(S,e['element_type'],e['now_cost']/10,sel,hm,lf,la);q=FM.predict(MODEL,v)
                 if v[9]>=30: q=(q+MODEL['i']+sum(a*c for a,c in zip(MODEL['c'],v)))/2
-                y+=max(0,q)
+                q=max(0,q);ps=1/(1+math.exp(-FM.predict(MODEL['s'],v)));nw=NEWS.get(i,{}).get('p',{}).get(str(w))
+                if nw or (w<=cur+1 and v[9]<65):
+                    u=v[:];k=FM.NAMES.index
+                    mm=max(.1,(v[9]*.65+v[10]*.35)/90);full=80/90
+                    for a,c in(('lm',85),('m4',80),('m12',max(v[10],75)),('s4',1),('s12',1),('p4',max(v[k('p4')],v[k('p4')]/mm*full)),('p12',max(v[k('p12')],v[k('p12')]/mm*full)),('gpts',v[k('gpts')]/mm*full),('apts',v[k('apts')]/mm*full),('struct',v[k('struct')]/mm*full),('bk',8),('pm',80),('z',0)): u[k(a)]=c
+                    z=FM.predict(MODEL,u);z=max(0,(z+MODEL['i']+sum(a*c for a,c in zip(MODEL['c'],u)))/2);SUP.setdefault(w,{})[i]=round(z,1)
+                    if nw: q=max(0,q+(nw-ps)*max(0,z-1));ps=nw
+                y+=q;sp[i]=round(ps*(100 if ch is None else ch))
         o[i]=round(y*(100 if ch is None else ch)/100,1)
     return o
 for w in range(1,done+1): feed(w)
@@ -169,5 +179,5 @@ for f in sorted(fx[cur],key=lambda f:(f['kickoff_time'] or 'z',f['id'])):
     mins=max([live[cur].get(i,{}).get('minutes',0) for i,t in team_of.items() if t in(f['team_h'],f['team_a'])] or [0])
     LV.append({'id':f['id'],'h':tm[f['team_h']],'a':tm[f['team_a']],'od':WIN.get((f['team_h'],f['team_a'])),'xg':[round(x,1) for x in goals(f['team_h'],f['team_a'])],'hs':f['team_h_score'],'as':f['team_a_score'],'ko':f['kickoff_time'],'st':int(bool(f['started'])),'fp':int(bool(f['finished_provisional'])),'m':min(90,max(f['minutes'] or 0,mins)),'ev':evs,'bon':bon})
 ev=next((e for e in b['events'] if e['id']==cur+1),None)
-json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel2':DU,'lv':LV,'pred2':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel2':DU,'lv':LV,'sup':{w:{i:x for i,x in v.items() if i in pl} for w,v in SUP.items()},'start':{w:{i:x for i,x in v.items() if i in pl} for w,v in SP.items()},'news':{i:x['note'] for i,x in NEWS.items()},'pred2':PR,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('OK',cur)
