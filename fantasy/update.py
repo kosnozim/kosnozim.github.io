@@ -1,5 +1,5 @@
 # Собирает data.json для страницы «Фэнтези-дуэль». С --if-needed молчит, если матчей рядом нет.
-import json,subprocess,sys,datetime
+import json,subprocess,sys,datetime,os,re,tempfile
 from concurrent.futures import ThreadPoolExecutor
 B='https://fantasy.premierleague.com/api/'
 def g(p):
@@ -9,6 +9,11 @@ def g(p):
         except Exception: pass
     raise SystemExit('fail '+p)
 ME=2953071
+MEM=os.path.join(tempfile.gettempdir(),'fpl-mem');os.makedirs(MEM,exist_ok=True)
+def gc(p): # завершённые туры не меняются: берём их один раз за запуск робота
+    f=os.path.join(MEM,re.sub(r'\W+','_',p))
+    if os.path.exists(f): return json.load(open(f))
+    x=g(p);json.dump(x,open(f,'w'));return x
 now=datetime.datetime.now(datetime.timezone.utc)
 if '--if-needed' in sys.argv and (now.hour+5)%24 not in(9,10,11):
     ks=[f['kickoff_time'] for f in g('fixtures/') if f['kickoff_time']]
@@ -26,7 +31,7 @@ for l in L:
     for x in s: ids[x['entry']]=x['entry_name']
 gws=[cur-1,cur] if cur>1 else [cur]
 live={w:{x['id']:x['stats'] for x in g(f'event/{w}/live/')['elements']} for w in gws}
-fx={w:g(f'fixtures/?event={w}') for w in gws+[w for w in(cur+1,cur+2,cur+3) if w<=38]}
+fx={w:g(f'fixtures/?event={w}') for w in gws+[w for w in range(cur+1,cur+7) if w<=38]}
 def team(i):
     h=g(f'entry/{i}/history/'); P={}
     for w in gws:
@@ -45,9 +50,9 @@ EL={p['id']:p for p in b['elements']}
 W=[]
 done=max([e['id'] for e in b['events'] if e['finished']],default=0)
 def week(w):
-    k=g(f'entry/{ME}/event/{w}/picks/')
+    k=gc(f'entry/{ME}/event/{w}/picks/')
     if 'picks' not in k: return None
-    L={x['id']:x['stats']['total_points'] for x in g(f'event/{w}/live/')['elements']}
+    L={x['id']:x['stats']['total_points'] for x in gc(f'event/{w}/live/')['elements']}
     P=[(p['element'],p['multiplier'],L.get(p['element'],0)) for p in k['picks']]
     on=[p for p in P if p[1]];cap=max(on,key=lambda p:p[1]);best=max(on,key=lambda p:p[2])
     by={t:sorted([p[2] for p in P if EL[p[0]]['element_type']==t],reverse=True) for t in(1,2,3,4)}
@@ -55,6 +60,21 @@ def week(w):
     act=sum(p[2] for p in on);N=lambda i:EL[i]['web_name']
     return {'g':w,'cap':N(cap[0]),'cp':cap[2],'best':N(best[0]),'bp':best[2],'cl':(cap[1]-1)*(best[2]-cap[2]),'bl':max(0,opt-act) if len(on)<=11 else 0}
 with ThreadPoolExecutor(6) as ex: W=[x for x in ex.map(week,range(1,done+1)) if x]
+# за счёт чего набирают те, кто впереди или догоняет: капитан, остальные, штрафы
+tt=lambda i:next((x[2] for x in reversed(T[i]['h']) if x[0]<=done),0)
+aim={ME}
+for l in leagues:
+    o=sorted([i for i in l['e'] if i!=ME],key=tt);aim|=set([i for i in o if tt(i)>tt(ME)][:5])|set([i for i in o if tt(i)<=tt(ME)][-2:])
+def duel(i):
+    R=[];P={}
+    for w in range(max(1,done-5),done+1):
+        k=gc(f'entry/{i}/event/{w}/picks/')
+        if 'picks' not in k: continue
+        L={x['id']:x['stats']['total_points'] for x in gc(f'event/{w}/live/')['elements']};on=[p for p in k['picks'] if p['multiplier']]
+        c=max(on,key=lambda p:p['multiplier']);R.append([w,EL[c['element']]['web_name'],L.get(c['element'],0)*(c['multiplier']-1),sum(L.get(p['element'],0) for p in on),k['entry_history']['event_transfers_cost']])
+        for p in on: P[p['element']]=P.get(p['element'],0)+L.get(p['element'],0)
+    return i,{'r':R,'p':{EL[a]['web_name']+'|'+str(a):v for a,v in P.items()}}
+with ThreadPoolExecutor(6) as ex: DU=dict(ex.map(duel,aim))
 # состав к следующему туру, цены продажи и рынок (Free Hit откатывается)
 mc=dict((c[1],c[0]) for c in T[ME]['chips']);base=cur-1 if mc.get(cur)=='freehit' else cur
 k=g(f'entry/{ME}/event/{base}/picks/');buy={}
@@ -74,5 +94,5 @@ for p in b['elements']:
     if p['id'] in used:
         pl[p['id']]={'n':p['web_name'],'t':tm[p['team']],'pos':p['element_type'],'f':p['form'],'ep':p['ep_this'],'pg':p['points_per_game'],'ch':p['chance_of_playing_next_round'],'c':p['now_cost'],'own':p['selected_by_percent'],'st':p['status'],'news':p['news'],'fx':{w:opp(p['team'],w) for w in fx},'pts':{w:live[w].get(p['id'],{}).get('total_points',0) for w in gws},'s':{w:[live[w].get(p['id'],{}).get(k,0) for k in K] for w in gws}}
 ev=next((e for e in b['events'] if e['id']==cur+1),None)
-json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+json.dump({'me':ME,'cur':cur,'gws':gws,'done':done,'what':W,'duel':DU,'squad':squad,'bank':k['entry_history']['bank'],'market':market,'chips':chips,'at':now.strftime('%Y-%m-%dT%H:%MZ'),'next':ev and ev['deadline_time'],'avg':{e['id']:e['average_entry_score'] for e in b['events']},'leagues':leagues,'teams':T,'pl':pl},open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('OK',cur)
