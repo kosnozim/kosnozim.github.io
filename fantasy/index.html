@@ -107,6 +107,8 @@ s{text-decoration:none}.mw s,.mt s{display:inline-block;width:9px;height:9px;bor
 .mt.lv{background:#5f1428;border-color:#ff5a6c}.mt.lv small{color:var(--beige)}
 #toast{position:fixed;z-index:9;left:16px;right:16px;bottom:18px;display:grid;gap:8px;justify-items:center;pointer-events:none}#toast div{background:var(--gold);color:#14100a;font-weight:600;padding:10px 16px;border-radius:8px;animation:up .4s}@keyframes up{from{transform:translateY(30px);opacity:0}}
 </style>
+<style>#re{position:fixed;z-index:8;right:16px;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:54px;height:54px;padding:0;border-radius:50%;background:var(--gold);border:0;color:#14100a;display:grid;place-items:center;box-shadow:0 4px 16px #000a}#re.sp svg{animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}#toast{bottom:84px!important}body{padding-bottom:80px}</style>
+<button id="re" aria-label="Обновить сайт" title="Обновить сайт"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 4v7h-7"/></svg></button>
 <div id="toast" aria-live="polite"></div>
 <section class="band" id="season" data-v="duel"><div class="in"><h2>Гонка сезона</h2><p id="rn"></p>
 <div class="tools"><button id="rp" class="go">Запустить гонку</button><input id="rs" type="range" min="1" aria-label="Тур"><div class="num" id="gw"></div></div><div id="race"></div>
@@ -119,6 +121,8 @@ const shirt=(t,c='')=>{let i=KT.indexOf(t);if(i<0)i=20;return`<span class="k ${c
 const isL=(i,g)=>g==D.cur&&(D.pl[i].fx[g]||[]).some(x=>x[4]&&!x[5]);
 const pl=(n,a,b,c)=>{n=Math.abs(n);return n%10==1&&n%100!=11?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c},och=n=>n+' '+pl(n,'очко','очка','очков');
 const fm=x=>Number.isInteger(x)?''+x:x.toFixed(1).replace('.',',');
+// мимо кэша: сначала свежая страница, затем перезагрузка на той же вкладке
+$('re').onclick=async()=>{$('re').className='sp';await Promise.race([fetch(location.pathname,{cache:'reload'}).catch(()=>{}),wait(4000)]);location.reload()};
 let D,S={};try{S=JSON.parse(localStorage.duel||'{}')}catch{}
 const save=()=>{try{localStorage.duel=JSON.stringify(S)}catch{}};
 const T=i=>D.teams[i],prd=(id,g)=>+(D.pred?.[g]?.[id]??D.pl[id].ep)||0;
