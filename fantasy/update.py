@@ -46,6 +46,7 @@ def team(i):
     return i,{'tr':tr,'n':ids[i],'h':[[x['event'],x['points'],x['total_points'],x['overall_rank'],x['points_on_bench'],x['event_transfers_cost']] for x in h['current']],'chips':[[c['name'],c['event']] for c in h['chips']],'picks':P}
 with ThreadPoolExecutor(6) as ex: T=dict(ex.map(team,ids))
 EL={p['id']:p for p in b['elements']}
+tm={t['id']:t['short_name'] for t in b['teams']}
 # что было бы: лучший капитан и лучшая одиннадцать по каждому завершённому туру
 W=[]
 done=max([e['id'] for e in b['events'] if e['finished']],default=0)
@@ -54,11 +55,11 @@ def week(w):
     if 'picks' not in k: return None
     L={x['id']:x['stats']['total_points'] for x in gc(f'event/{w}/live/')['elements']}
     P=[(p['element'],p['multiplier'],L.get(p['element'],0)) for p in k['picks']]
-    on=[p for p in P if p[1]];cap=max(on,key=lambda p:p[1]);best=max(on,key=lambda p:p[2])
-    by={t:sorted([p[2] for p in P if EL[p[0]]['element_type']==t],reverse=True) for t in(1,2,3,4)}
-    opt=max(by[1][0]+sum(by[2][:d])+sum(by[3][:m])+sum(by[4][:10-d-m]) for d in range(3,6) for m in range(2,6) if 1<=10-d-m<=3)
-    act=sum(p[2] for p in on);N=lambda i:EL[i]['web_name']
-    return {'g':w,'cap':N(cap[0]),'cp':cap[2],'best':N(best[0]),'bp':best[2],'cl':(cap[1]-1)*(best[2]-cap[2]),'bl':max(0,opt-act) if len(on)<=11 else 0}
+    on=[p for p in P if p[1]];cap=max(on,key=lambda p:p[1]);N=lambda i:EL[i]['web_name'];act=sum(p[2] for p in on)
+    by={t:sorted([p for p in P if EL[p[0]]['element_type']==t],key=lambda p:(-p[2],-p[1])) for t in(1,2,3,4)}
+    opt=max(([*by[1][:1],*by[2][:d],*by[3][:m],*by[4][:10-d-m]] for d in range(3,6) for m in range(2,6) if 1<=10-d-m<=3),key=lambda x:(sum(p[2] for p in x),sum(1 for p in x if p[1]))) if len(on)<=11 else P
+    best=max(opt,key=lambda p:(p[2],p[1]));mu=max(2,cap[1]);so=sum(p[2] for p in opt);oi={p[0] for p in opt}
+    return {'g':w,'cap':N(cap[0]),'cp':cap[2],'best':N(best[0]),'bp':best[2],'fact':act+(cap[1]-1)*cap[2],'ideal':so+(mu-1)*best[2],'cl':(mu-1)*best[2]-(cap[1]-1)*cap[2],'bl':so-act,'x':mu,'p':[[N(a),tm[EL[a]['team']],EL[a]['element_type'],v,c,int(a in oi),int(a==best[0])] for a,c,v in P]}
 with ThreadPoolExecutor(6) as ex: W=[x for x in ex.map(week,range(1,done+1)) if x]
 # за счёт чего набирают те, кто впереди или догоняет: капитан, остальные, штрафы
 tt=lambda i:next((x[2] for x in reversed(T[i]['h']) if x[0]<=done),0)
@@ -86,7 +87,6 @@ squad=[[p['element'],sell(p['element'])] for p in k['picks']]
 market=[p['id'] for t in(1,2,3,4) for p in sorted([p for p in b['elements'] if p['element_type']==t and p['status']=='a' and p['can_transact'] and p['minutes']>=36*done],key=lambda p:-.6*float(p['points_per_game'])-.4*float(p['form']))[:30]]
 chips=[[c['name'],c['start_event'],c['stop_event'],c['number']] for c in b['chips']]
 used={p[0] for t in T.values() for w in gws if t['picks'][w] for p in t['picks'][w]['p']}|{i for t in T.values() for w in gws for s in t['tr'][w] for i in s}|set(market)|{i for i,_ in squad}
-tm={t['id']:t['short_name'] for t in b['teams']}
 def opp(tid,w): return [[tm[f['team_a'] if f['team_h']==tid else f['team_h']],int(f['team_h']==tid),f['team_h_difficulty'] if f['team_h']==tid else f['team_a_difficulty'],f['kickoff_time'],int(bool(f['started'])),int(bool(f['finished_provisional']))] for f in fx[w] if tid in(f['team_h'],f['team_a'])]
 K=['minutes','goals_scored','assists','clean_sheets','saves','bonus','defensive_contribution','yellow_cards','red_cards']
 pl={}
